@@ -9,7 +9,13 @@ repository = "https://github.com/sile/tumu"
 readme = "README.md"
 keywords = ["terminal", "multiplexer", "tui"]
 categories = ["command-line-utilities"]
-exclude = ["backlog/"]
+include = [
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/src/**/*.rs",
+    "/tests/**/*.rs",
+]
 
 [dependencies]
 libc = "0.2"
