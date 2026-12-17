@@ -104,8 +104,7 @@ fn closing_the_focused_sheet_grows_the_rest() {
     // 0, so the rule runs where the closed sheet's header starts (column 40) and
     // there is only one corner on the row.
     tumu.wait_until("one sheet header", |h| {
-        header(h, 0, 80).starts_with("┌ [C-q ...]")
-            && h.screen_rows()[0].matches('┌').count() == 1
+        header(h, 0, 80).starts_with("┌ [C-q ...]") && h.screen_rows()[0].matches('┌').count() == 1
     });
     assert_eq!(
         header(&tumu, 40, 1),

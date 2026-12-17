@@ -58,8 +58,7 @@ fn wait_for_focus(tumu: &mut e2e::TumuHarness, upper_focused: bool) {
         }
     };
     tumu.wait_until("focus to settle", |h| {
-        header(h, focused).starts_with("┌ [C-q ...]")
-            && header(h, other).starts_with("┌─")
+        header(h, focused).starts_with("┌ [C-q ...]") && header(h, other).starts_with("┌─")
     });
 }
 
@@ -446,7 +445,6 @@ fn the_keyboard_follows_a_click() {
     // whole of row 0, and columns 40..80, where the closed sheet's header used
     // to start, carry content rather than a border.
     tumu.wait_until("the lower sheet is gone", |h| {
-        h.screen_rows()[0].starts_with("┌ [C-q ...]")
-            && !lower_header(h).contains('┌')
+        h.screen_rows()[0].starts_with("┌ [C-q ...]") && !lower_header(h).contains('┌')
     });
 }

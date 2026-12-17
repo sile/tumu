@@ -26,7 +26,8 @@ fn a_resize_keeps_the_axis_it_was_given() {
             .is_some_and(|row| row.starts_with("└ [C-q ...]"))
     });
     assert!(
-        !tumu.screen_rows()
+        !tumu
+            .screen_rows()
             .first()
             .is_some_and(|row| row.starts_with("└ [C-q ...]")),
         "the border did not move into a header: {}",
@@ -71,7 +72,8 @@ fn the_rotate_layout_command_moves_the_border_to_the_other_edge() {
         h.screen_rows()
             .first()
             .is_some_and(|row| row.starts_with("┌ [C-q ...]"))
-            && !h.screen_rows()
+            && !h
+                .screen_rows()
                 .last()
                 .is_some_and(|row| row.starts_with("└ [C-q ...]"))
     });

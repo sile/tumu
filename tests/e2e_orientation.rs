@@ -58,7 +58,8 @@ fn the_orientation_can_be_set_by_cli() {
             .is_some_and(|row| row.starts_with("┌ [C-q ...]"))
     });
     assert!(
-        !tumu.screen_rows()
+        !tumu
+            .screen_rows()
             .last()
             .is_some_and(|row| row.starts_with("┌ [C-q ...]")),
         "the horizontal border is a header, not a bottom row: {}",
@@ -77,7 +78,8 @@ fn setting_vertical_overrides_the_shape() {
 
     tumu.wait_for_text("└ [C-q ...]");
     assert!(
-        !tumu.screen_rows()
+        !tumu
+            .screen_rows()
             .first()
             .is_some_and(|row| row.starts_with("┌ [C-q ...]")),
         "the vertical border is a bottom row, not a header: {}",
@@ -110,7 +112,8 @@ fn the_cli_orientation_wins_over_the_environment() {
 
     tumu.wait_for_text("└ [C-q ...]");
     assert!(
-        !tumu.screen_rows()
+        !tumu
+            .screen_rows()
             .first()
             .is_some_and(|row| row.starts_with("┌ [C-q ...]")),
         "the flag won: the border is a bottom row"

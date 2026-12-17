@@ -144,10 +144,7 @@ fn a_horizontal_border_is_a_header_row_written_left_to_right() {
         !top.contains('└'),
         "the header's corner is an upper corner, not the vertical bottom one: {top:?}"
     );
-    assert!(
-        top.contains('─'),
-        "the rest of the border is rule: {top:?}"
-    );
+    assert!(top.contains('─'), "the rest of the border is rule: {top:?}");
     assert!(
         row_text(&frame, 23).trim().is_empty(),
         "the sheet's last row is content, not border: {:?}",
