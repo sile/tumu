@@ -108,11 +108,21 @@ impl TumuHarness {
     }
 
     /// Launches the binary, letting `setup` adjust the command first.
+    ///
+    /// The variables `tumu` reads as settings are dropped from the inherited
+    /// environment before `setup` runs, so what the shell around the test has
+    /// exported -- a `$TUMU_PREFIX` set for the user's own keyboard, say --
+    /// cannot reach the child beneath it. Everything else stays: a child still
+    /// needs the platform's environment to start, and the tests that write a
+    /// shell script to `$TMPDIR` need the test's own `$TMPDIR` to find it.
+    /// Whatever the test sets in `setup` is then the only value `tumu` sees,
+    /// and a variable no test set is absent, so `tumu` takes its default.
     fn spawn<F>(rows: u16, cols: u16, setup: F) -> Self
     where
         F: FnOnce(&mut Command),
     {
         let mut command = Command::new(tumu_binary());
+        remove_tumu_env(&mut command);
         setup(&mut command);
         let session = termnix::Session::new(&mut command, size(rows, cols))
             .expect("failed to start the tumu binary behind a PTY");
@@ -436,4 +446,25 @@ fn poll_timeout_ms(deadline: Instant) -> libc::c_int {
 /// The path to the `tumu` binary cargo built for this test run.
 fn tumu_binary() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_tumu"))
+}
+
+/// Drops the variables `tumu` reads its settings from off the child.
+///
+/// Every `TUMU_*` variable is removed, whatever its name: the prefix is the
+/// theme of the binary's own settings, so a new `TUMU_FOO` is covered without
+/// touching this file. `SHELL` is the one setting that does not carry the
+/// prefix (`--shell`'s `env` name), and it is set by the test's `with_shell`
+/// when a test wants it; a developer's login shell is not what the tests run.
+///
+/// `TMPDIR` is not a setting and is left alone: it is where the harness itself
+/// writes the shell scripts the sheets run, and removing it would hide the
+/// scripts from the very child that must exec them. `HOME` and `PATH` are left
+/// too, for the same reason -- the child needs them to start.
+fn remove_tumu_env(command: &mut Command) {
+    command.env_remove("SHELL");
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("TUMU_") {
+            command.env_remove(name);
+        }
+    }
 }
