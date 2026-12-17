@@ -6,10 +6,11 @@
 //! focus" is an assertion about the frame, not about the core's internals.
 //!
 //! The focus tests run their sheets *horizontally* (`--orientation
-//! horizontal`), so two sheets split the columns 40/40 and each border runs
-//! down its right column: the upper sheet's at column 39, the lower one's at
-//! column 79. Focus is read from those columns. The forwarding tests use a
-//! single vertical sheet instead, and ask for it; the axis is a setting now.
+//! horizontal`), so two sheets split the columns 40/40 and each border is a
+//! header row over its own columns: the upper sheet's over columns 0..40, the
+//! lower one's over columns 40..80. Focus is read from those halves of row 0.
+//! The forwarding tests use a single vertical sheet instead, and ask for it;
+//! the axis is a setting now.
 //!
 //! The reports go through `termnix`, which only encodes one when the child has
 //! asked for mouse reporting; that `tumu` has (see `App::new`) is part of what
@@ -31,23 +32,34 @@ const LOWER_SHEET_COL: u16 = 60;
 /// The column inside the upper sheet of a 80-column terminal.
 const UPPER_SHEET_COL: u16 = 10;
 
-/// The last column of the upper sheet, where its border is written.
-const UPPER_BORDER_COL: u16 = 39;
+/// Reads the upper sheet's header (columns 0..40 of row 0).
+fn upper_header(tumu: &e2e::TumuHarness) -> String {
+    tumu.screen_rows()[0].chars().take(40).collect()
+}
 
-/// The last column of the lower sheet, where its border is written.
-const LOWER_BORDER_COL: u16 = 79;
+/// Reads the lower sheet's header (columns 40..80 of row 0).
+fn lower_header(tumu: &e2e::TumuHarness) -> String {
+    tumu.screen_rows()[0].chars().skip(40).collect()
+}
 
-/// Waits until the two sheets are laid out and one of their borders carries the
-/// focus label. `focused_column` is 39 for the upper sheet, 79 for the lower.
+/// Waits until the two sheets' headers are on the shared first row and one of
+/// them carries the focus label.
 fn wait_for_focus(tumu: &mut e2e::TumuHarness, upper_focused: bool) {
     let (focused, other) = if upper_focused {
-        (UPPER_BORDER_COL, LOWER_BORDER_COL)
+        (true, false)
     } else {
-        (LOWER_BORDER_COL, UPPER_BORDER_COL)
+        (false, true)
+    };
+    let header = |tumu: &e2e::TumuHarness, upper: bool| {
+        if upper {
+            upper_header(tumu)
+        } else {
+            lower_header(tumu)
+        }
     };
     tumu.wait_until("focus to settle", |h| {
-        h.screen_column(focused).starts_with("└ [C-q ...]")
-            && h.screen_column(other).starts_with("└─")
+        header(h, focused).starts_with("┌ [C-q ...]")
+            && header(h, other).starts_with("┌─")
     });
 }
 
@@ -77,7 +89,7 @@ fn clicking_a_sheet_moves_focus_to_it() {
     // 24x80 is wider than tall, so two sheets split the columns 40/40. The new
     // sheet goes on top, at index 0, and takes the focus.
     let mut tumu = harness("moves-focus");
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
     wait_for_focus(&mut tumu, true);
@@ -90,7 +102,7 @@ fn clicking_a_sheet_moves_focus_to_it() {
 #[test]
 fn clicking_back_returns_focus_to_the_top_sheet() {
     let mut tumu = harness("click-back");
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
     wait_for_focus(&mut tumu, true);
@@ -105,7 +117,7 @@ fn clicking_back_returns_focus_to_the_top_sheet() {
 #[test]
 fn a_click_does_not_disturb_the_layout() {
     let mut tumu = harness("layout-unchanged");
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
     wait_for_focus(&mut tumu, true);
@@ -113,28 +125,34 @@ fn a_click_does_not_disturb_the_layout() {
     tumu.click(5, LOWER_SHEET_COL);
     wait_for_focus(&mut tumu, false);
 
-    // Focus is all a click changes: both sheets' borders are still there, in the
-    // same two columns, so neither sheet was moved or resized.
-    assert!(tumu.screen_column(UPPER_BORDER_COL).starts_with("└"));
-    assert!(tumu.screen_column(LOWER_BORDER_COL).starts_with("└"));
+    // Focus is all a click changes: both sheets' headers are still there, in the
+    // same halves of the first row, so neither sheet was moved or resized.
+    assert!(upper_header(&tumu).starts_with("┌"));
+    assert!(lower_header(&tumu).starts_with("┌"));
 }
 
 #[test]
 fn clicking_a_sheets_border_does_not_open_the_menu() {
     // The border carries the command label, but the label is not a target: the
     // menu belongs to the prefix key, so a click on the line only lands on the
-    // sheet under it. The border column of the lower sheet is 79.
+    // sheet under it. With one sheet the header spans the whole first row, so
+    // column 50 is on it.
     let mut tumu = harness("border-no-menu");
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
 
-    tumu.click(5, LOWER_BORDER_COL);
+    tumu.click(0, 50);
 
     // The menu never appears, and nothing else changed either: one sheet, still
-    // focused, still filling the terminal.
+    // focused, still filling the terminal. The menu's box is a top-left corner
+    // too -- the header now carries one as well -- so the menu is told apart by
+    // its own text, not by the corner.
     std::thread::sleep(std::time::Duration::from_millis(200));
-    assert!(!tumu.screen_contains("┌"), "no menu from a border click");
+    assert!(
+        !tumu.screen_contains("new sheet"),
+        "no menu from a border click"
+    );
     tumu.wait_until("still one focused sheet", |h| {
-        h.screen_column(LOWER_BORDER_COL).starts_with("└ [C-q ...]")
+        h.screen_rows()[0].starts_with("┌ [C-q ...]")
     });
 }
 
@@ -145,7 +163,7 @@ fn clicking_a_menu_row_neither_runs_it_nor_dismisses_the_menu() {
     // has a visible effect -- `new sheet` adds a border -- because if a click
     // *did* select, the frame would change.
     let mut tumu = harness("menu-keys-only");
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.wait_until("the menu appears", |h| h.screen_contains("new sheet"));
 
@@ -165,7 +183,7 @@ fn clicking_a_menu_row_neither_runs_it_nor_dismisses_the_menu() {
     // still reaches the chord table after the click.
     tumu.send_char('c');
     tumu.wait_until("a second sheet is made", |h| {
-        h.screen_column(39).starts_with("└ [C-q ...]")
+        upper_header(h).starts_with("┌ [C-q ...]")
     });
 }
 
@@ -314,7 +332,7 @@ fn the_wheel_reaches_the_focused_child_from_another_sheets_region() {
         shell.to_str().expect("utf-8 path"),
         "horizontal",
     );
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
     // The new top sheet runs the tracking script: wait for the focus to settle
@@ -326,13 +344,15 @@ fn the_wheel_reaches_the_focused_child_from_another_sheets_region() {
     // Turn the wheel over the *lower* sheet, which is not the focused one.
     tumu.send_mouse_code(65, 5, LOWER_SHEET_COL);
 
-    // The focused child reads it. The report names column 39, not the 60 the
+    // The focused child reads it. The report names column 40, not the 60 the
     // turn happened on: the position is clipped into the focused sheet's grid
     // (columns 1..=40, one-based on the wire) before the child sees it, because
     // a position outside the child's own grid has no coordinates in the
-    // protocol. Row 5 becomes 6, SGR's rows being one-based.
+    // protocol. Row 5 becomes 6, SGR's rows being one-based -- but a
+    // horizontal header takes the first row of the sheet, so the child's grid
+    // starts at row 0 on the screen and row 5 stays row 5 on the wire.
     tumu.wait_until("the focused child sees the wheel", |h| {
-        h.screen_text().contains("<65;39;6M")
+        h.screen_text().contains("<65;40;5M")
     });
 }
 
@@ -348,7 +368,7 @@ fn a_wheel_turn_does_not_move_the_focus() {
         shell.to_str().expect("utf-8 path"),
         "horizontal",
     );
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
     wait_for_focus(&mut tumu, true);
@@ -356,19 +376,18 @@ fn a_wheel_turn_does_not_move_the_focus() {
 
     tumu.send_mouse_code(65, 5, LOWER_SHEET_COL);
 
-    // The label is still on the upper sheet's border: the turn reached the
+    // The label is still on the upper sheet's header: the turn reached the
     // child (clipped into its grid) and left the focus where it was.
     tumu.wait_until("the wheel reaches the child", |h| {
-        h.screen_text().contains("<65;39;6M")
+        h.screen_text().contains("<65;40;5M")
     });
     assert!(
-        tumu.screen_column(UPPER_BORDER_COL)
-            .starts_with("└ [C-q ...]"),
+        upper_header(&tumu).starts_with("┌ [C-q ...]"),
         "the wheel moved the focus:\n{}",
         tumu.screen_text()
     );
     assert!(
-        tumu.screen_column(LOWER_BORDER_COL).starts_with("└─"),
+        lower_header(&tumu).starts_with("┌─"),
         "the lower sheet took the focus:\n{}",
         tumu.screen_text()
     );
@@ -388,7 +407,7 @@ fn a_click_outside_a_mouse_tracking_child_still_moves_focus() {
         shell.to_str().expect("utf-8 path"),
         "horizontal",
     );
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
     wait_for_focus(&mut tumu, true);
@@ -409,7 +428,7 @@ fn a_click_outside_a_mouse_tracking_child_still_moves_focus() {
 #[test]
 fn the_keyboard_follows_a_click() {
     let mut tumu = harness("keyboard-follows");
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
     wait_for_focus(&mut tumu, true);
@@ -423,11 +442,11 @@ fn the_keyboard_follows_a_click() {
     tumu.send_char('x');
     tumu.send_char('k');
 
-    // One sheet is left, focused, filling the terminal. Its border is now the
-    // screen's last column (79), and the column the closed sheet's border used
-    // to be in (39) is content, so no border char is left there.
+    // One sheet is left, focused, filling the terminal. Its header is now the
+    // whole of row 0, and columns 40..80, where the closed sheet's header used
+    // to start, carry content rather than a border.
     tumu.wait_until("the lower sheet is gone", |h| {
-        h.screen_column(79).starts_with("└ [C-q ...]")
-            && h.screen_column(39).chars().all(|c| !"└─".contains(c))
+        h.screen_rows()[0].starts_with("┌ [C-q ...]")
+            && !lower_header(h).contains('┌')
     });
 }

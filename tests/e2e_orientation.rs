@@ -1,6 +1,7 @@
 //! End-to-end tests for the stacking axis as a setting: `--orientation` and
 //! `$TUMU_ORIENTATION` choose which way the sheets stack, and the running tumu
-//! draws its border on the matching edge.
+//! draws its border on the matching edge: the last row when vertical, the first
+//! row when horizontal.
 //!
 //! These prove three things a core test cannot: the flag and the environment
 //! reach the running process, the flag wins over the environment, and the border
@@ -45,16 +46,22 @@ where
 
 #[test]
 fn the_orientation_can_be_set_by_cli() {
-    // `--orientation horizontal` on a 24x80 terminal: the border is the last
-    // *column*, written downwards, so the label is read column by column.
+    // `--orientation horizontal` on a 24x80 terminal: the border is the *first*
+    // row, a header read left to right.
     let mut tumu = harness("cli", |command| {
         command.args(["--orientation", "horizontal"]);
     });
 
-    tumu.wait_for_column_text("[C-q ...]");
+    tumu.wait_until("the header border appears", |h| {
+        h.screen_rows()
+            .first()
+            .is_some_and(|row| row.starts_with("┌ [C-q ...]"))
+    });
     assert!(
-        !tumu.screen_contains("└ [C-q ...]"),
-        "the border is a column, not a row: {}",
+        !tumu.screen_rows()
+            .last()
+            .is_some_and(|row| row.starts_with("┌ [C-q ...]")),
+        "the horizontal border is a header, not a bottom row: {}",
         tumu.screen_text()
     );
 }
@@ -70,8 +77,10 @@ fn setting_vertical_overrides_the_shape() {
 
     tumu.wait_for_text("└ [C-q ...]");
     assert!(
-        !tumu.screen_column_contains("[C-q ...]"),
-        "the border is a row, not a column: {}",
+        !tumu.screen_rows()
+            .first()
+            .is_some_and(|row| row.starts_with("┌ [C-q ...]")),
+        "the vertical border is a bottom row, not a header: {}",
         tumu.screen_text()
     );
 }
@@ -83,8 +92,12 @@ fn the_orientation_can_be_set_by_environment() {
         command.env("TUMU_ORIENTATION", "horizontal");
     });
 
-    tumu.wait_for_column_text("[C-q ...]");
-    assert!(!tumu.screen_contains("└ [C-q ...]"));
+    tumu.wait_until("the header border appears", |h| {
+        h.screen_rows()
+            .first()
+            .is_some_and(|row| row.starts_with("┌ [C-q ...]"))
+    });
+    assert!(!tumu.screen_rows()[23].starts_with("└ [C-q ...]"));
 }
 
 #[test]
@@ -97,8 +110,10 @@ fn the_cli_orientation_wins_over_the_environment() {
 
     tumu.wait_for_text("└ [C-q ...]");
     assert!(
-        !tumu.screen_column_contains("[C-q ...]"),
-        "the flag won: the border is a row"
+        !tumu.screen_rows()
+            .first()
+            .is_some_and(|row| row.starts_with("┌ [C-q ...]")),
+        "the flag won: the border is a bottom row"
     );
 }
 

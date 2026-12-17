@@ -185,47 +185,46 @@ fn convert_color(color: Option<termnix::Color>) -> Option<tuinix::Color> {
 
 /// Returns the size of a sheet's content when a *bordered* sheet is `size`.
 ///
-/// The border takes one line off the sheet along the stack's axis: one of the
-/// rows when the stack runs vertically, one of the columns when it runs
-/// horizontally. The rest is the content. A sheet one cell long on that axis
-/// therefore has no content cells, which is how a collapsed sheet is drawn: its
-/// single line is the border alone.
+/// The border takes one row off the sheet whichever way the stack runs: the
+/// **last** row when the stack is vertical, the **first** row when it is
+/// horizontal. The rest is the content. A sheet one row tall therefore has no
+/// content rows, which is how a collapsed sheet is drawn: its single line is the
+/// border alone.
 ///
-/// The border sits on the edge the sheet advances towards along the axis -- the
-/// **last** row of a vertical sheet, the **last** column of a horizontal one --
-/// because a sheet owns the line that closes it off from the sheet after it in
-/// the stack (see [`sheet_content_origin`]).
+/// Horizontally the border is a header row, not a column: a terminal reads text
+/// left to right, so a title written down a column is a staircase of single
+/// characters rather than a line. The header carries the same text -- corner,
+/// label, title, rule -- across the top of the sheet, and the grid gets the
+/// rows below it at the full width.
 ///
-/// The result is a size, not a region, because inside a sheet the content's
-/// top-left corner is always the sheet's own `(0, 0)`: the content is drawn
-/// from there and the border is placed after it, so the sheet's own frame never
-/// moves. The screen position of the sheet is applied when the sheet is composed
-/// into the screen, not when it is drawn.
+/// The result is a size, not a region, because inside a sheet the content starts
+/// at a corner that depends only on the orientation (see
+/// [`sheet_content_origin`]): `(0, 0)` vertically, `(1, 0)` horizontally, below
+/// the header. The screen position of the sheet is applied when the sheet is
+/// composed into the screen, not when it is drawn.
 ///
 /// A full-screen sheet draws no border (see [`State::content_region_of`]), so
 /// this size is only the bordered case; the full-screen case is the region
 /// itself.
 pub fn sheet_content_size(size: tuinix::Size, orientation: crate::Orientation) -> tuinix::Size {
     match orientation {
-        crate::Orientation::Vertical => tuinix::Size {
+        crate::Orientation::Vertical | crate::Orientation::Horizontal => tuinix::Size {
             rows: size.rows.saturating_sub(1),
             cols: size.cols,
-        },
-        crate::Orientation::Horizontal => tuinix::Size {
-            rows: size.rows,
-            cols: size.cols.saturating_sub(1),
         },
     }
 }
 
 /// Returns where a sheet's content starts inside the sheet's own frame.
 ///
-/// The border closes a sheet off at the far end of the axis, so the content
-/// starts at the near end: the sheet's own top-left corner, `(0, 0)`, whichever
-/// way the stack runs. The border is placed *after* the content, not before it,
-/// so the grid never moves when the axis flips -- only the line does.
-pub fn sheet_content_origin(_orientation: crate::Orientation) -> tuinix::Position {
-    tuinix::Position::ORIGIN
+/// Vertically the border is the last row, so the content starts at the sheet's
+/// own top-left corner, `(0, 0)`. Horizontally the border is the first row, so
+/// the content starts one row down, `(1, 0)`, and the header sits above it.
+pub fn sheet_content_origin(orientation: crate::Orientation) -> tuinix::Position {
+    match orientation {
+        crate::Orientation::Vertical => tuinix::Position::ORIGIN,
+        crate::Orientation::Horizontal => tuinix::Position { row: 1, col: 0 },
+    }
 }
 
 /// Paints `state` and `contents` into a fresh frame of the state's size.
@@ -275,8 +274,9 @@ pub fn frame(state: &State, contents: &SheetGrids) -> tuinix::Frame {
             };
             let mut content = tuinix::Frame::new(content_size);
             draw_sheet_grid(&mut content, grid);
-            // The content frame sits at the sheet's own corner; the border is
-            // the line left over at the far end of the axis.
+            // The content frame sits where `sheet_content_origin` puts it: the
+            // sheet's own corner vertically (the border is the last row), one
+            // row down horizontally (the border is the header).
             sheet_frame.put_frame(sheet_content_origin(orientation), &content);
         }
         screen.put_frame(region.position, &sheet_frame);
@@ -313,14 +313,22 @@ pub fn frame(state: &State, contents: &SheetGrids) -> tuinix::Frame {
     screen
 }
 
-/// The corner a sheet's border starts at.
+/// The corner a sheet's border starts at when the stack is vertical.
 ///
-/// The border runs along the sheet's bottom edge when the stack is vertical and
-/// its right edge when horizontal, and the line comes away from the corner
-/// rightwards or (turned a quarter turn) downwards. `└` is the corner that joins
-/// a line coming down from above to one going right, which is the shape a sheet
-/// opening off a divider has.
+/// The border runs along the sheet's bottom edge and the line comes away from
+/// the corner rightwards. `└` is the corner that joins a line coming down from
+/// above to one going right, which is the shape a sheet opening off a divider
+/// has.
 const BORDER_CORNER: char = '└';
+
+/// The corner a sheet's border starts at when the stack is horizontal.
+///
+/// The border runs along the sheet's top edge, so the corner has to be an upper
+/// one: `┌` joins a line coming down from the corner to one going right, which
+/// is how a top-left corner reads. A `└` at the left end of a top row is a
+/// lower corner placed where an upper one belongs, and reads as a piece of a
+/// bottom edge that has been lifted to the top.
+const HORIZONTAL_BORDER_CORNER: char = '┌';
 
 /// The rule the rest of a border is drawn with.
 const BORDER_RULE: char = '─';
@@ -344,29 +352,28 @@ fn border_label(prefix_char: char) -> String {
 
 /// Draws one sheet's border into a fresh frame of size `size`.
 ///
-/// The border is a single line along the stack's axis -- the last row when the
-/// stack is vertical, the last column when it is horizontal -- that reads, from
-/// the corner outwards: a corner (`└`), the command label (only on the focused
-/// sheet), the title the child set (if any); the rest of the line up to the
-/// sheet's edge is rule (`─`). The corner and the rule are what make the sheet
-/// read as a sheet -- a line the stack is divided by -- and the label and the
-/// title are what distinguish one from another.
+/// The border is a single row whichever way the stack runs -- the last row when
+/// the stack is vertical, the first row when it is horizontal -- that reads,
+/// from the left edge outwards: a corner (`└` vertically, `┌` horizontally), the
+/// command label (only on the focused sheet), the title the child set (if any);
+/// the rest of the row up to the sheet's right edge is rule (`─`). The corner and
+/// the rule are what make
+/// the sheet read as a sheet -- a line the stack is divided by -- and the label
+/// and the title are what distinguish one from another.
 ///
-/// The border is the line a sheet ends on, so it sits at the far end of the axis
-/// from where the sheet starts: vertically it is the **last** row and
-/// horizontally the **last** column. Stacked the other way round, the sheet that
-/// starts at row 1 or column 1 draws its own line at row 0 or column 0, so the
-/// lines still come one per sheet and each sheet keeps its own title.
+/// Vertically the border is the line a sheet ends on, so it sits at the far end
+/// of the axis: the **last** row. Stacked the other way round, the sheet that
+/// starts at row 1 draws its own line at row 0, so the lines still come one per
+/// sheet and each sheet keeps its own title.
 ///
-/// When the stack is horizontal the same text is written *down the column*, one
-/// character per row, so the border reads top to bottom the way it reads left to
-/// right in a bottom edge.
+/// Horizontally the border is the **first** row, a header, and reads left to
+/// right the same way. A terminal displays text one line at a time, so a title
+/// written down a column is a staircase of single characters; a header row is
+/// the horizontal counterpart of the vertical bottom row.
 ///
-/// The frame is the sheet's own, so a border that would cross its far edge is
+/// The frame is the sheet's own, so a border that would cross its right edge is
 /// clipped here and cannot reach a neighbour. A title is the child's, so it may
-/// hold any character at all; in a vertical stack its width is measured rather
-/// than assumed, while a horizontal border is one
-/// cell per character by construction.
+/// hold any character at all; its width is measured rather than assumed.
 pub fn sheet_frame(
     sheet: &crate::Sheet,
     size: tuinix::Size,
@@ -374,11 +381,17 @@ pub fn sheet_frame(
     orientation: crate::Orientation,
     prefix_char: char,
 ) -> tuinix::Frame {
+    // The corner is the one for the sheet's own edge: a lower corner on the
+    // bottom border, an upper corner on the header.
+    let corner = match orientation {
+        crate::Orientation::Vertical => BORDER_CORNER,
+        crate::Orientation::Horizontal => HORIZONTAL_BORDER_CORNER,
+    };
     // The line, corner to edge, as the text it reads. A separator follows the
     // corner and the label only when something comes after them, so an untitled
-    // unfocused sheet is a bare `└` and then rule.
+    // unfocused sheet is a bare corner and then rule.
     let mut line = String::new();
-    line.push(BORDER_CORNER);
+    line.push(corner);
     if focused {
         line.push(' ');
         line.push_str(&border_label(prefix_char));
@@ -408,28 +421,19 @@ pub fn sheet_frame(
             }
         }
         crate::Orientation::Horizontal => {
-            // The border is the last column and reads downwards, one character
-            // per row, so a line longer than the sheet is clipped at the bottom
-            // edge just as a vertical one is at the right edge.
-            let col = size.cols.saturating_sub(1);
-            let bottom = size.rows;
-            let mut row = 0;
-            for ch in line.chars() {
-                if row >= bottom {
-                    break;
-                }
-                let Some(cell) = tuinix::Char::new(ch, 1, tuinix::Style::RESET) else {
-                    continue;
-                };
-                frame.put_char(tuinix::Position { row, col }, cell);
-                row += 1;
-            }
-            while row < bottom {
+            // The border is the first row, a header; the text runs left to right
+            // from the sheet's left edge and stops at its right edge, exactly
+            // like the vertical bottom row.
+            let right = size.cols;
+            let start = tuinix::Position { row: 0, col: 0 };
+            let after_text = push_str(&mut frame, start, right, &line);
+            // The rule fills the rest of the row, corner to edge.
+            let mut position = after_text;
+            while position.col < right {
                 let Some(cell) = tuinix::Char::new(BORDER_RULE, 1, tuinix::Style::RESET) else {
                     break;
                 };
-                frame.put_char(tuinix::Position { row, col }, cell);
-                row += 1;
+                position = frame.put_char(position, cell);
             }
         }
     }

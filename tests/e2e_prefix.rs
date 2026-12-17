@@ -33,8 +33,9 @@ fn silent_shell(name: &str) -> PathBuf {
 /// horizontally, with `setup` free to add a `--prefix` argument or a
 /// `$TUMU_PREFIX` to the command.
 ///
-/// Horizontal so the border is a column and the assertions below can name one;
-/// the axis is a setting, so it has to be asked for like any other.
+/// Horizontal so the border is a header row over each sheet and the assertions
+/// below can name one; the axis is a setting, so it has to be asked for like any
+/// other.
 fn harness<F>(name: &str, setup: F) -> e2e::TumuHarness
 where
     F: FnOnce(&mut std::process::Command),
@@ -56,9 +57,9 @@ fn the_prefix_character_can_be_set_by_cli() {
         command.args(["--prefix", "o"]);
     });
 
-    tumu.wait_for_column_text("[C-o ...]");
+    tumu.wait_for_text("[C-o ...]");
     assert!(
-        !tumu.screen_column_contains("C-q"),
+        !tumu.screen_contains("C-q"),
         "the default prefix is not drawn when another is set"
     );
 }
@@ -70,8 +71,8 @@ fn the_prefix_character_can_be_set_by_environment() {
         command.env("TUMU_PREFIX", "o");
     });
 
-    tumu.wait_for_column_text("[C-o ...]");
-    assert!(!tumu.screen_column_contains("C-q"));
+    tumu.wait_for_text("[C-o ...]");
+    assert!(!tumu.screen_contains("C-q"));
 }
 
 #[test]
@@ -81,24 +82,29 @@ fn the_configured_prefix_arms_the_latch() {
     let mut tumu = harness("arms", |command| {
         command.args(["--prefix", "o"]);
     });
-    tumu.wait_for_column_text("[C-o ...]");
+    tumu.wait_for_text("[C-o ...]");
 
     // `C-q` is ordinary typing now, so it must not open a sheet: one sheet
-    // keeps its border at the screen's last column and the terminal stays full.
+    // keeps its header border across the screen's first row and the terminal
+    // stays full.
     tumu.send_prefix_char('q');
     tumu.send_char('c');
     // Give the binary a chance to react before asserting it did not.
     std::thread::sleep(std::time::Duration::from_millis(200));
     tumu.wait_until("still one sheet", |h| {
-        h.screen_column(79).starts_with("└ [C-o ...]")
+        h.screen_rows()
+            .first()
+            .is_some_and(|row| row.starts_with("┌ [C-o ...]"))
     });
 
-    // The configured prefix does the work: `C-o` then `n` stacks a new sheet,
-    // so two borders appear (the new top sheet at column 39).
+    // The configured prefix does the work: `C-o` then `c` stacks a new sheet,
+    // so two headers appear on the first row (the new top sheet over columns
+    // 0..40, the old sheet over 40..80).
     tumu.send_prefix_char('o');
     tumu.send_char('c');
-    tumu.wait_until("two sheet borders", |h| {
-        h.screen_column(39).starts_with("└ [C-o ...]") && h.screen_column(79).starts_with("└")
+    tumu.wait_until("two sheet headers", |h| {
+        let top = &h.screen_rows()[0];
+        top.starts_with("┌ [C-o ...]") && top.chars().skip(40).collect::<String>().starts_with('┌')
     });
 }
 
@@ -110,8 +116,8 @@ fn the_cli_prefix_wins_over_the_environment() {
         command.args(["--prefix", "a"]);
     });
 
-    tumu.wait_for_column_text("[C-a ...]");
-    assert!(!tumu.screen_column_contains("C-o"));
+    tumu.wait_for_text("[C-a ...]");
+    assert!(!tumu.screen_contains("C-o"));
 }
 
 #[test]

@@ -1211,19 +1211,37 @@ fn a_sheet_hidden_by_full_screen_has_an_empty_region() {
 
 #[test]
 fn a_bordered_sheet_offers_its_child_one_row_less_than_its_region() {
-    // Horizontal, so the border is the last *column*: the content is one column
-    // narrower than the sheet, at the sheet's own corner.
+    // Vertical, so the border is the last row: the content is one row shorter
+    // than the sheet, at the sheet's own corner.
+    let mut state = tumu::State::new(size(24, 80)).with_orientation(tumu::Orientation::Vertical);
+    state.update(tumu::Event::Resize(size(24, 80)));
+
+    let region = state.region_of(0).expect("sheet 0");
+    let content = state.content_region_of(0).expect("sheet 0");
+
+    assert_eq!(region.size.rows, 24);
+    assert_eq!(content.size.rows, 23);
+    assert_eq!(content.size.cols, region.size.cols);
+    // The content starts at the sheet's own corner; the border is the row left
+    // over at the far end.
+    assert_eq!(content.position, region.position);
+    assert!(state.sheet_is_bordered(0));
+}
+
+#[test]
+fn a_horizontal_sheet_offers_its_child_a_header_row_off_its_region() {
+    // Horizontal, so the border is the first row, a header: the content is one
+    // row shorter than the sheet and starts one row down, at the full width.
     let state = state_with(24, 80, 1);
 
     let region = state.region_of(0).expect("sheet 0");
     let content = state.content_region_of(0).expect("sheet 0");
 
-    assert_eq!(region.size.cols, 80);
-    assert_eq!(content.size.cols, 79);
-    assert_eq!(content.size.rows, region.size.rows);
-    // The content starts at the sheet's own corner; the border is the column
-    // left over at the far end.
-    assert_eq!(content.position, region.position);
+    assert_eq!(region.size.rows, 24);
+    assert_eq!(content.size.rows, 23);
+    assert_eq!(content.size.cols, region.size.cols);
+    assert_eq!(content.position.row, region.position.row + 1);
+    assert_eq!(content.position.col, region.position.col);
     assert!(state.sheet_is_bordered(0));
 }
 
@@ -1251,11 +1269,12 @@ fn a_resize_and_a_spawn_agree_on_a_sheets_content_size() {
     // The seed is what a resize returns, and it names the content region -- the
     // rows above the border -- not the whole sheet. That is deliberate: it is
     // the very size the edge spawns a session at, so a later resize cannot
-    // shrink the child by a line the spawn did not take.
+    // shrink the child by a line the spawn did not take. Horizontal, so the
+    // border is the header row and the content is the rows below it.
     let mut state = state_with(24, 80, 1);
     let grid = termnix::Size {
-        rows: std::num::NonZeroU16::new(24).expect("non-zero"),
-        cols: std::num::NonZeroU16::new(79).expect("non-zero"),
+        rows: std::num::NonZeroU16::new(23).expect("non-zero"),
+        cols: std::num::NonZeroU16::new(80).expect("non-zero"),
     };
 
     let actions = state.update(tumu::Event::Resize(size(24, 80)));

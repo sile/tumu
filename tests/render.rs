@@ -7,9 +7,9 @@
 //! thing, so these assert on `tumu::frame`.
 //!
 //! The border runs along the stack's axis -- the last row when the stack is
-//! vertical, the last column when it is horizontal -- and the axis is a
-//! setting, so a test names the one it means rather than picking a size that
-//! used to imply it.
+//! vertical, the first row when it is horizontal -- and the axis is a setting,
+//! so a test names the one it means rather than picking a size that used to
+//! imply it.
 
 mod helpers_tuinix;
 
@@ -18,7 +18,7 @@ use helpers_tuinix::size;
 /// Vertical, for the tests whose border is a row.
 const VERTICAL: tumu::Orientation = tumu::Orientation::Vertical;
 
-/// Horizontal, for the tests whose border is a column.
+/// Horizontal, for the tests whose border is a header row.
 const HORIZONTAL: tumu::Orientation = tumu::Orientation::Horizontal;
 
 /// Builds a state of `rows`x`cols` stacked along `orientation`, whose first
@@ -56,17 +56,6 @@ fn row_text(frame: &tuinix::Frame, row: usize) -> String {
     frame
         .chars()
         .filter(|(position, _)| position.row == row)
-        .map(|(_, ch)| ch.value())
-        .collect()
-}
-
-/// Returns the text of one column of a frame, top to bottom.
-///
-/// Blanks are kept for the reason [`row_text`] keeps them.
-fn col_text(frame: &tuinix::Frame, col: usize) -> String {
-    frame
-        .chars()
-        .filter(|(position, _)| position.col == col)
         .map(|(_, ch)| ch.value())
         .collect()
 }
@@ -136,21 +125,33 @@ fn an_unfocused_border_has_no_label() {
 }
 
 #[test]
-fn a_horizontal_border_is_written_vertically_in_the_last_column() {
-    // A wide, short terminal stacks horizontally, so the border is the last
-    // column of the sheet, the text read top to bottom.
+fn a_horizontal_border_is_a_header_row_written_left_to_right() {
+    // A wide, short terminal stacks horizontally: the border is the sheet's
+    // first row, a header read left to right the way the vertical bottom border
+    // is, not a column written downwards.
     let state = started(24, 80, HORIZONTAL);
 
     let frame = tumu::frame(&state, &no_grids());
-    let right = col_text(&frame, 79);
+    let top = row_text(&frame, 0);
 
     assert!(
-        right.starts_with("└ [C-q ...]"),
-        "the last column holds the border written vertically: {right:?}"
+        top.starts_with("┌ [C-q ...]"),
+        "the first row holds the border written left to right, starting at an upper corner: {top:?}"
+    );
+    // The header is the sheet's top edge, so its corner is the upper one: a
+    // lower corner here would read as a bottom border lifted to the top.
+    assert!(
+        !top.contains('└'),
+        "the header's corner is an upper corner, not the vertical bottom one: {top:?}"
     );
     assert!(
-        col_text(&frame, 0).trim().is_empty(),
-        "the sheet's first column is content, not border"
+        top.contains('─'),
+        "the rest of the border is rule: {top:?}"
+    );
+    assert!(
+        row_text(&frame, 23).trim().is_empty(),
+        "the sheet's last row is content, not border: {:?}",
+        row_text(&frame, 23)
     );
 }
 
@@ -158,9 +159,9 @@ fn a_horizontal_border_is_written_vertically_in_the_last_column() {
 fn a_narrow_sheet_does_not_leak_its_border_onto_its_neighbour() {
     // Two sheets side by side (`24x80` stacks horizontally), each 40 columns,
     // so the sheet at index 1 owns columns 40..80. The border is the sheet's
-    // last column, so index 1's is column 79 and index 0's is column 39. The
-    // focused sheet (index 1) sets a title longer than 40 rows: the border must
-    // be clipped at its own bottom edge and leave sheet 0 alone.
+    // first row, so index 1's is row 0 and index 0's is row 0 over columns
+    // 0..40. The focused sheet (index 1) sets a title longer than 40 columns:
+    // the border must be clipped at its own right edge and leave sheet 0 alone.
     let mut state = started(24, 80, HORIZONTAL);
     state.stack.push_top();
     state.update(tumu::Event::TitleChanged {
@@ -170,20 +171,20 @@ fn a_narrow_sheet_does_not_leak_its_border_onto_its_neighbour() {
 
     let frame = tumu::frame(&state, &no_grids());
 
-    // Sheet 0 (columns 0..40) is unfocused: its own last column is a bare
-    // corner and rule, with no label and no leaked `T`.
-    let neighbour = col_text(&frame, 39);
+    // Sheet 0 (columns 0..40) is unfocused: its own first row is a bare corner
+    // and rule, with no label and no leaked `T`.
+    let neighbour: String = row_text(&frame, 0).chars().take(40).collect();
     assert_eq!(
         neighbour,
-        format!("└{}", "─".repeat(23)),
-        "sheet 0 is unfocused: a bare corner and rule, no label and no leak"
+        format!("┌{}", "─".repeat(39)),
+        "sheet 0 is unfocused: a bare upper corner and rule, no label and no leak"
     );
-    let focused_col = col_text(&frame, 79);
+    let focused_row: String = row_text(&frame, 0).chars().skip(40).collect();
     assert!(
-        focused_col.starts_with("└ [C-q ...] T"),
-        "the focused border and its title survive in its own column: {focused_col:?}"
+        focused_row.starts_with("┌ [C-q ...] T"),
+        "the focused border and its title survive in its own row: {focused_row:?}"
     );
-    // The title is clipped at the focused sheet's own bottom edge, so no `T`
+    // The title is clipped at the focused sheet's own right edge, so no `T`
     // appears anywhere in the other sheet's columns.
     let leaked = frame
         .chars()
@@ -192,6 +193,49 @@ fn a_narrow_sheet_does_not_leak_its_border_onto_its_neighbour() {
     assert_eq!(
         leaked, 0,
         "the long title leaked into its neighbour's columns"
+    );
+}
+
+#[test]
+fn a_horizontal_sheets_contents_start_below_the_header() {
+    use termnix::{Cell, Style};
+
+    fn cell(ch: char) -> Cell {
+        Cell {
+            ch,
+            width: 1,
+            style: Style::default(),
+        }
+    }
+
+    // One sheet stacked horizontally: the first row is the header border, so
+    // the grid starts at row 1 and runs the sheet's full width.
+    const COLS: usize = 20;
+    let state = started(24, COLS, HORIZONTAL);
+    let long: Vec<Cell> = "abcdefghijklmnopqrstuvwxyz".chars().map(cell).collect();
+    let rows = vec![long.as_slice()];
+    let grid = tumu::SheetGrid {
+        rows,
+        history_rows: 0,
+        cursor: termnix::Position { row: 0, col: 0 },
+        cursor_visible: false,
+    };
+    let contents = grids_of(grid);
+
+    let frame = tumu::frame(&state, &contents);
+
+    assert!(
+        row_text(&frame, 0).starts_with("┌ [C-q ...]"),
+        "the border owns the first row"
+    );
+    assert_eq!(
+        row_text(&frame, 1),
+        "abcdefghijklmnopqrst",
+        "the grid starts below the header and is clipped to {COLS} columns"
+    );
+    assert!(
+        row_text(&frame, 23).trim().is_empty(),
+        "the last row is content, not border"
     );
 }
 

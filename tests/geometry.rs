@@ -44,16 +44,15 @@ fn a_horizontal_split_divides_the_columns_and_keeps_the_rows() {
 
 #[test]
 fn a_screen_position_moves_into_the_sheets_grid() {
-    // A sheet at the top of a horizontal stack: its border is its last column,
-    // so the content starts at the sheet's own column 0 and the grid is one
-    // column narrower than the sheet.
+    // A sheet at the top of a horizontal stack: its border is a header row,
+    // so the grid is one row shorter than the sheet and the full width.
     let region = tuinix::Region {
         position: tuinix::Position { row: 0, col: 40 },
         size: size(24, 40),
     };
     let grid = termnix::Size {
-        rows: std::num::NonZeroU16::new(24).expect("non-zero"),
-        cols: std::num::NonZeroU16::new(39).expect("non-zero"),
+        rows: std::num::NonZeroU16::new(23).expect("non-zero"),
+        cols: std::num::NonZeroU16::new(40).expect("non-zero"),
     };
 
     // A point five rows down and three columns into the sheet lands at the same

@@ -4,10 +4,10 @@
 
 When the stack is horizontal, the border and title stay, but the sheet is given
 a header line so the title can be written left to right -- the same way a
-vertically stacked sheet reads it. The border is one header row: the corner,
-the command label (focused sheet only), the title the child set, and rule to
-edge. Whether the right edge needs a line of its own at all is left to an
-experiment rather than decided here.
+vertically stacked sheet reads it. The border is one header row: an upper
+corner, the command label (focused sheet only), the title the child set, and
+rule to edge. Whether the right edge needs a line of its own at all is left to
+an experiment rather than decided here.
 
 ## Motivation
 
@@ -42,6 +42,13 @@ row** as a header line instead of its last column as a text column.
 - That header reads left to right, from the sheet's left edge: the corner, the
   command label (focused sheet only), the title the child set, then rule to the
   right edge -- the same text a vertical bottom border carries, on one row.
+- The corner is an **upper** corner, `┌`, not the `└` the vertical bottom border
+  uses. The vertical border ends on the sheet's bottom edge, where a lower
+  corner is the one that belongs; the header sits on the top edge, so its
+  corner has to be the one that joins a line coming down to the rule going
+  right. A `└` at the left end of a top row is a lower corner in an upper
+  corner's place: it reads as a piece of a bottom border lifted to the top,
+  not as the corner of the header.
 - The grid gets the region below the header, the full width. `sheet_content_size`
   for `Horizontal` becomes rows - 1, cols unchanged; the content origin for
   `Horizontal` becomes `(1, 0)` while `Vertical` stays at `(0, 0)` with its

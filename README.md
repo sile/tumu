@@ -106,29 +106,31 @@ focused:  └ [C-q ...] TITLE ───────
 others:   └ TITLE ─────────────────
 ```
 
-Horizontally stacked, it is the sheet's **right edge**, the same text written
-*down* its column, one character per row, so it reads top to bottom the way the
-other one reads left to right.
+Horizontally stacked, it is the sheet's **top edge** -- a header row with the
+same text, read left to right the way a terminal displays text, starting at an
+upper corner instead of the lower one:
 
-Which edge it is follows from where a sheet ends along the axis: the line is the
-one a sheet closes on, so it sits on the edge the sheet advances towards.
+```
+focused:  ┌ [C-q ...] TITLE ────────────────┌ TITLE ────────────────
+```
+
 Vertically the sheets stack down the screen, so a sheet's line runs along its
-**bottom** edge; horizontally they stack across it, so it runs along the
-**right** edge. Either way the sheet after it in the stack starts on the far
-side of that line, and each sheet keeps its own line and its own title.
+**bottom** edge; horizontally they stack across it, so it runs along its
+**top** edge. Either way each sheet keeps its own line and its own title.
 
 The axis is a setting (`prefix r`, or `--orientation` at startup), so the border
 follows it: flipping the axis moves the line from a sheet's bottom edge to its
-right edge and back. A device rotation does **not** flip it -- a resize re-lays
+top edge and back. A device rotation does **not** flip it -- a resize re-lays
 the sheets out along the axis they already have, so the arrangement only changes
 when it is asked to. The label `[C-q ...]` is drawn only on the focused sheet, so
 which sheet the keyboard is aimed at is visible in the frame alone.
 
-A sheet's content is the region above its border (or left of it, horizontally):
-the border line is the sheet's own, not the child's, so the child's grid is one
-row (or column) shorter than the sheet. The one exception is the **full-screen**
-sheet (`prefix z`): it has no neighbour to be closed off from, so it draws no
-border at all and its child's grid fills the whole terminal.
+A sheet's content is the region above its bottom border (or below its header,
+horizontally): the border line is the sheet's own, not the child's, so the
+child's grid is one row shorter than the sheet either way. The one exception is
+the **full-screen** sheet (`prefix z`): it has no neighbour to be closed off
+from, so it draws no border at all and its child's grid fills the whole
+terminal.
 
 Shell
 -----

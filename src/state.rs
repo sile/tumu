@@ -228,9 +228,9 @@ impl State {
     /// Returns the axis the stack is laid out along.
     ///
     /// The renderer needs it to know which edge of a sheet carries the border:
-    /// the last row when the stack runs vertically, the last column when it
-    /// runs horizontally. It is the stored setting, so the border's edge and
-    /// the split's axis cannot disagree: [`regions`](State::regions) splits by
+    /// the last row when the stack runs vertically, the first row when it runs
+    /// horizontally. It is the stored setting, so the border's edge and the
+    /// split's axis cannot disagree: [`regions`](State::regions) splits by
     /// this value and the border is drawn by it.
     pub fn orientation(&self) -> crate::Orientation {
         self.orientation
