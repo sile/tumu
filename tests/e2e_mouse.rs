@@ -42,6 +42,22 @@ fn lower_header(tumu: &e2e::TumuHarness) -> String {
     tumu.screen_rows()[0].chars().skip(40).collect()
 }
 
+/// Waits until both sheets have printed their ask, so the new sheet's ask (not
+/// the pre-split one) is on screen before a test sends a mouse report.
+///
+/// `wait_for_text` alone can return on the *old* sheet's marker: a split leaves
+/// the first sheet's `MOUSE-ASKED` on screen, and the report would be sent
+/// before the new sheet has turned mouse reporting on, so it would not reach
+/// that child. Both markers present is what `wait_for_focus` plus a split
+/// means, and it is the condition the tests below need.
+fn wait_for_two_asks(tumu: &mut e2e::TumuHarness) {
+    tumu.wait_until("both sheets to ask for the mouse", |h| {
+        // The two sheets sit side by side, so their markers share one row:
+        // count occurrences, not rows.
+        h.screen_text().matches("MOUSE-ASKED").count() >= 2
+    });
+}
+
 /// Waits until the two sheets' headers are on the shared first row and one of
 /// them carries the focus label.
 fn wait_for_focus(tumu: &mut e2e::TumuHarness, upper_focused: bool) {
@@ -338,7 +354,7 @@ fn the_wheel_reaches_the_focused_child_from_another_sheets_region() {
     // on it first, because the ask that matters is the *focused* child's and the
     // one on screen before the split belongs to the sheet it came from.
     wait_for_focus(&mut tumu, true);
-    tumu.wait_for_text("MOUSE-ASKED");
+    wait_for_two_asks(&mut tumu);
 
     // Turn the wheel over the *lower* sheet, which is not the focused one.
     tumu.send_mouse_code(65, 5, LOWER_SHEET_COL);
@@ -371,7 +387,7 @@ fn a_wheel_turn_does_not_move_the_focus() {
     tumu.send_prefix();
     tumu.send_char('c');
     wait_for_focus(&mut tumu, true);
-    tumu.wait_for_text("MOUSE-ASKED");
+    wait_for_two_asks(&mut tumu);
 
     tumu.send_mouse_code(65, 5, LOWER_SHEET_COL);
 
@@ -410,8 +426,9 @@ fn a_click_outside_a_mouse_tracking_child_still_moves_focus() {
     tumu.send_prefix();
     tumu.send_char('c');
     wait_for_focus(&mut tumu, true);
-    // The new top sheet runs the mouse-asking script; wait for its ask to land.
-    tumu.wait_for_text("MOUSE-ASKED");
+    // The new top sheet runs the mouse-asking script; wait for its ask to land
+    // (both sheets' asks, so the marker cannot be the pre-split one's).
+    wait_for_two_asks(&mut tumu);
 
     // Click the lower sheet: focus moves down, and the label moves with it. The
     // tracking child did not get the report, so no `od` line appears.
