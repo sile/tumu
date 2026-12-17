@@ -3,10 +3,10 @@
 ## Summary
 
 The `tumu` binary keeps taking its settings from the environment (`$TUMU_*`,
-`$SHELL`, and the `--*` flags), and the end-to-end harness will spawn it with
-`Command::env_clear()` before applying what the test itself sets. A test then
-decides the whole environment of the process it runs, so what the shell around
-the test has exported cannot reach it.
+`$SHELL`, and the `--*` flags), and the end-to-end harness removes those
+variables from the child's environment before a test's setup closure runs. A
+test then decides the setting values of the process it runs, so what the shell
+around the test has exported cannot reach it.
 
 ## Motivation
 
@@ -32,53 +32,56 @@ The e2e harness (`tests/e2e/mod.rs`) builds every child as
 `Command::new(tumu_binary())` and then lets the test's setup closure add
 flags and variables. The change is in one place, `TumuHarness::spawn`:
 
-1. `command.env_clear()` before the setup closure runs, so the child starts
-   with no inherited variables.
-2. The variables the child needs to run at all are then applied by the
-   harness itself, not taken from the test's shell: `TERM` (so `tumu` and the
-   programs it spawns see a terminal), `HOME` (so a login shell has a home),
-   and `PATH` (so `/bin/sh -l` and the scripts it runs find `sleep`, `od`,
-   and the rest). The harness owns those three; a test may override them
-   through its setup closure like any other variable.
-3. Everything a test wants the binary to see -- `SHELL`, `TUMU_*`, the args,
-   and anything else -- the test sets explicitly in its setup closure, as the
-   tests already do. Nothing is inherited, so a variable the test did not set
-   is absent, and `tumu` takes its documented default for it.
+1. Every `TUMU_*` variable is removed from the child (`env_remove`), whatever
+   its name. The prefix is the theme of `tumu`'s own settings, so a new
+   `TUMU_FOO` is covered without editing a list; `TUMU_ORIENTATION` is caught
+   by the same rule as `TUMU_PREFIX`.
+2. `SHELL` is removed too. It is the one setting that does not carry the
+   prefix (`--shell`'s `env` name), and the tests that want a shell set it in
+   their setup closure (`with_shell` and friends); the developer's login shell
+   is never what the tests run.
+3. Nothing else is touched. `TMPDIR`, `HOME`, and `PATH` are where a child
+   and its scripts live, not settings: removing `TMPDIR` in particular hides
+   the shell scripts the harness writes for the sheets from the very child
+   that must exec them (the child fails with `Permission denied`).
+
+Everything a test wants the binary to see -- `SHELL`, `TUMU_*`, the args, and
+anything else -- the test sets explicitly in its setup closure, as the tests
+already do. A variable the test did not set is absent from the child, and
+`tumu` takes its documented default for it.
 
 A test that wants to launch the binary with an inherited variable on purpose
 can still do so by setting it in its closure; the inherit path itself is what
 goes away.
 
 Unit tests do not take part: they call the library directly and never read the
-environment (`src/` reads `env::var_os` only for the three `$TUMU_*` program
-names, in `main.rs`, which the library tests do not reach).
+environment (`src/` reads `env::var_os` only for the program names in
+`main.rs`, which the library tests do not reach).
 
 ## Alternatives
 
-Remove only the `TUMU_*` variables from the child's environment, keeping
-`SHELL` and the rest inherited. This fixes the `tumu` knobs but leaves the
-same class of failure for `SHELL` and anything else the binary or its child
-reads; the tests would still pass or fail depending on the developer's login
-shell. Clearing everything and adding back the few variables a process needs
-to start is the stronger rule, and no harder to state.
+Remove only the specific `TUMU_*` names the binary reads today, from a list
+kept in the harness. It works until the binary gains a setting; the list has to
+be remembered and kept in step. Removing every `TUMU_*` variable by prefix
+covers a new setting by its name alone and is no harder to state.
+
+Clear the whole environment with `Command::env_clear()` and add back only
+`TERM`, `HOME`, and `PATH`. This was tried first and broke a test: `TMPDIR` had
+to come back so the harness could find the scripts it wrote, and a child that
+starts without the platform's environment (Termux's, for one) is a bigger
+promise than the tests need to make. Removing just the settings keeps the child
+runnable while pinning every value the tests assert on.
 
 Do nothing and document `env -u TUMU_PREFIX cargo test` in the README. This is
 what has been done so far: it works for the developer who reads the README
 and fails silently for the one who does not, and it makes the test suite
 depend on how the test was invoked rather than on what the test sets up.
 
-Set the variables to their defaults in the harness instead of clearing them.
-The harness would have to know every variable `tumu` reads and every variable
-its child reads, and keep that list in step with the binary. With an empty
-environment the child only sees what a test deliberately put there, and a new
-setting is absent by default rather than needing a new entry in the harness.
-
 ## Open questions
 
-None. The list of variables the harness must carry into the child is small
-(`TERM`, `HOME`, `PATH`) and can be found by running the suite once with an
-empty environment; any gap that turns up is a variable a failing test needs
-set, added to the harness rather than inherited.
+None. The variables the harness has to cover are the `TUMU_*` prefix and
+`SHELL`; a setting that reads neither would be a new case for the harness, not
+for a test.
 
 ## Outcome
 
