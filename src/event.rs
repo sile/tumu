@@ -34,10 +34,11 @@ pub enum Event {
     /// need another event variant. Only the position and the press kind are read
     /// today.
     ///
-    /// Moving the focus is *all* the core does with a report, and the only thing
-    /// a report can do: a click is not shown in the frame and nothing about it is
-    /// remembered. The menu is chosen by keys, so a click can never run a
-    /// command.
+    /// A click can move the focus and forward the report, or do both at once
+    /// when it lands on a sheet whose child is asking for the mouse (see
+    /// [`State::update()`](crate::State::update) and `handle_mouse`); nothing
+    /// about it is shown in the frame. The menu is chosen by keys, so a click
+    /// can never run a command.
     Mouse(tuinix::MouseInput),
 
     /// Whether the focused sheet's child is asking to be sent the mouse.
@@ -53,9 +54,13 @@ pub enum Event {
     /// It is *the focused sheet's* ask, not a per-session fact, because the
     /// mouse follows the focus the way the keyboard does: one pointer, one
     /// focused sheet, so one bit decides where a report goes. The bit travels
-    /// with the state so that a later change (handing the mouse on to the child)
-    /// needs no new event, and so a test can pin what happens in each case
-    /// without a PTY.
+    /// with the state so a test can pin what happens in each case without a PTY.
+    ///
+    /// The one report that needs another sheet's ask is the left press that
+    /// would move the focus: the core decides whether to forward it to the new
+    /// sheet, but can only read the ask from this bit, so the edge settles this
+    /// bit for the sheet under the press before handing the press over (see
+    /// `App::settle_ask_under_press`).
     MouseWanted(bool),
 
     /// The host terminal changed size.

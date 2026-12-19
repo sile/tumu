@@ -94,6 +94,30 @@ impl TumuHarness {
         })
     }
 
+    /// Launches the `tumu` binary with `$SHELL`, `$TUMU_EDITOR`, and
+    /// `--orientation` all pinned.
+    ///
+    /// The three together are what a test needs to make an editor sheet (`prefix
+    /// l`) join a stack laid out the way the test reads it: the shell for the
+    /// sheets that already exist, the editor for the one that opens on top, and
+    /// the axis for where the two land.
+    pub fn with_shell_and_editor_and_orientation(
+        rows: u16,
+        cols: u16,
+        shell: &str,
+        editor: &str,
+        orientation: &str,
+    ) -> Self {
+        let shell = shell.to_string();
+        let editor = editor.to_string();
+        let orientation = orientation.to_string();
+        Self::spawn(rows, cols, move |command| {
+            command.env("SHELL", shell);
+            command.env("TUMU_EDITOR", editor);
+            command.arg("--orientation").arg(orientation);
+        })
+    }
+
     /// Launches the `tumu` binary, letting `setup` adjust the command first.
     ///
     /// This is the escape hatch for the tests that need an argument or an

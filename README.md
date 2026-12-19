@@ -23,7 +23,8 @@ black-and-white display.
   - Split odds set by `--ratio`, moved at run time with `prefix +` / `prefix -`
   - No server (a standalone process)
   - Mouse: click a sheet to focus it; a sheet's program gets the mouse when it
-  asks for it, and the wheel always goes to the focused sheet
+  asks for it (including the click that focused it), and the wheel always goes
+  to the focused sheet
   - tmux like copy-mode (PoC): `prefix l`, or a scroll down when the sheet's
   program is not using the mouse
   - Bounded scrollback, set by `--scrollback` or `$TUMU_SCROLLBACK`
@@ -534,6 +535,14 @@ The mouse has one owner at a time, and which one is the focused sheet's child:
   report about, so a click on a neighbour is a click on tumu's chrome, and it
   moves the focus there. That is how the user leaves a tracking program -- point
   at the sheet they want and click.
+- The click that moves the focus is, when the sheet it moved to is asking for the
+  mouse, also delivered to that sheet's child. One click on a pager or an editor
+  reaches the program and focuses its sheet at once, instead of spending the
+  first click on the focus and needing a second one for the program. The report
+  is clipped into the new child's grid like any other, and it arms the button for
+  a drag that follows. A click on a sheet that did not ask stays tumu's alone,
+  and so does a click on the sheet that already has the focus (it is inside the
+  region, answered above).
 
 The switch is the program's own mode, the one it sets with a DECSET escape
 sequence; tumu only reads it back and follows it. Nothing is configured, and the
@@ -564,8 +573,10 @@ turn.
 Dragging works: tumu remembers which button it forwarded a press for, so a drag
 names the button the child is holding. A drag that began on a tracking child keeps
 going to it even if it wanders outside the region -- the gesture started on the
-program and has to stay with it. A click that only moved the focus leaves nothing
-behind for a later drag to continue.
+program and has to stay with it. A click that only moved the focus -- one on a
+sheet that did not ask for the mouse -- leaves nothing behind for a later drag to
+continue; the click that focused the new sheet's asking child *did* forward its
+press, so a drag that follows it continues on that child.
 
 Only the left button moves the focus, and only a press at that. A click runs no
 command: the [menu](#menu) is opened by the prefix and chosen with a key, so a
@@ -609,6 +620,7 @@ Known issues
 - Only the *focused* sheet's reports are forwarded. A background sheet gets
   nothing while it is not focused -- the same as the keyboard -- even if its
   child asked for the mouse, so a tracking program in a background sheet does not
-  see a drag that started there. The mode is not remembered per sheet: leaving
-  and returning re-reads it from the child, which still has it set.
+  see a drag that started there. (The one report it gets is the click that moves
+  the focus to it, when it is asking.) The mode is not remembered per sheet:
+  leaving and returning re-reads it from the child, which still has it set.
 

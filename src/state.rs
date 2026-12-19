@@ -357,6 +357,15 @@ impl State {
     /// tumu answers is a left press, which moves the focus to the sheet it
     /// landed on.
     ///
+    /// A left press that lands on *another* sheet moves the focus to it, and if
+    /// that sheet's child is asking for the mouse the press is forwarded to it
+    /// as well: the click that focused a pager or an editor is the click aimed
+    /// at it, so it reaches it on the first press rather than the second. The
+    /// ask the routing reads is still the single `mouse_wanted` bit, so the edge
+    /// settles it for the sheet under the press before handing the press over
+    /// (see `App::settle_ask_under_press`); after the event the edge looks up
+    /// the new focused sheet and corrects the bit if the focus did not move.
+    ///
     /// A report that lands *outside* the focused sheet's region is tumu's own,
     /// even while the focused child is asking for the mouse: the child's grid is
     /// the whole of what it can have a report about, and a click on another
@@ -416,8 +425,10 @@ impl State {
     /// The held button is tracked here rather than at the edge because it is
     /// state: a drag report does not name its button, so the child can only be
     /// told which one it is if someone remembers the press. Only presses that
-    /// were *forwarded* count, so a click that moved the focus leaves nothing
-    /// behind for a later drag to be a continuation of.
+    /// were *forwarded* count: the press that moved the focus onto a child that
+    /// was asking was forwarded, so it arms the button, while a click that only
+    /// moved the focus to a sheet that did not ask leaves nothing behind for a
+    /// later drag to be a continuation of.
     ///
     /// The hit test for the focus path is done against
     /// [`regions()`](State::regions) rather than the stack's own layout for one
@@ -469,10 +480,26 @@ impl State {
         if mouse.kind != tuinix::MouseInputKind::LeftPress {
             return Vec::new();
         }
-        if let Some(index) = self.sheet_at(mouse.position)
-            && let Some((id, _)) = self.stack.sheets().get(index)
-        {
-            self.focused = Some(*id);
+        let Some(index) = self.sheet_at(mouse.position) else {
+            return Vec::new();
+        };
+        let Some((id, _)) = self.stack.sheets().get(index) else {
+            return Vec::new();
+        };
+        if self.focused == Some(*id) {
+            // A press on the focused sheet is inside its region, so it was
+            // answered above; reaching here means the child is not asking, and
+            // the press is tumu's alone.
+            return Vec::new();
+        }
+        self.focused = Some(*id);
+        // The click that moved the focus is still a click: when the sheet it
+        // moved to is asking for the mouse, the press is delivered to its child
+        // too, so the first click on a tracking program reaches it. The edge
+        // settles `mouse_wanted` for the sheet under the press before routing,
+        // so the bit is the *new* sheet's ask here, not the one the focus left.
+        if self.mouse_wanted {
+            return self.forward_mouse(mouse);
         }
         // Focus is a pure state change: nothing has to be spawned, resized, or
         // written to a child. The edge repaints because the frame changed.
