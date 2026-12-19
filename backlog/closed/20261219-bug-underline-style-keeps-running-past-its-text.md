@@ -73,38 +73,8 @@ it to fish/termnix if the cells really are faithful.
 
 ## Outcome
 
-<!-- NOKORI_TODO: the one section written later, when `nokori close` moves
-this file. It stays empty while the bug is open, this comment and all, and
-the comment is deleted in the same edit that writes the section -- which is
-the close, since `close` refuses a file whose outcome is still empty.
-
-The sections above are written before the item moves: by the time `nokori
-close` moves this file, they are written and their comments are gone.
-
-Those sections may be rewritten as long as the item is open, as often as the
-understanding changes. What they may not become is a description of work
-already done.
-
-Say what actually happened, and name the change that fixed it; link the
-commit or pull request when there is one.
-
-To refer to another item, link it:
-[20261114-bug-empty-input](../closed/20261114-bug-empty-input.md). Link only an item
-that is already closed: never link one that is still open, not even as
-background. The rule is about this section and not the file: a closed item
-may not cite an open one, while an open item may cite either, so a section
-above this one may link an open item. Run `nokori explain references` for the
-paths and the rule.
-
-When the fix differs from what the sections above expected, say so here rather
-than editing them: those sections record what was thought while the bug was
-open, and rewriting them erases the very difference that is worth knowing.
-
-Once this section is written, treat the file as closed: do not
-edit any part of it again, and append nothing later. If something turns up
-later -- most of all, if this turns out not to have been a bug -- leave the
-file as it is and open a new item (an RFC or another bug) that cites this one
-and acts on it.
-
-Delete this comment in the same edit that writes the section, and commit both
-together with the move. -->
+A blank cell is no longer drawn with underline: `convert_style` in
+`src/render.rs` drops the underline when the cell's glyph is a space, so an
+underline stays on the text above it rather than on an erase that happened
+under an underlined pen. Fixed in https://github.com/sile/tumu/pull/2
+(commits `c37f81d` and `47e60a0`).
