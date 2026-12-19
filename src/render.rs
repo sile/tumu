@@ -128,6 +128,11 @@ impl<'a> SheetGrids<'a> {
 /// the border after it is left alone. Cells past the frame's right edge or below
 /// its last row are dropped, so a grid larger than its frame is clipped rather
 /// than spilling onto a neighbour.
+///
+/// Each cell is drawn with the style [`convert_style`] gives it, which keeps
+/// the underline off a cell whose glyph is a space: an erase under an
+/// underlined pen leaves those cells underlined, and drawn as such the
+/// underline reads as running on past the text that set it.
 pub fn draw_sheet_grid(frame: &mut tuinix::Frame, grid: &SheetGrid) {
     let size = frame.size();
     for (row, cells) in grid.rows.iter().enumerate() {
@@ -144,8 +149,7 @@ pub fn draw_sheet_grid(frame: &mut tuinix::Frame, grid: &SheetGrid) {
             if cell.width == 0 {
                 continue;
             }
-            let Some(ch) =
-                tuinix::Char::new(cell.ch, usize::from(cell.width), convert_style(cell.style))
+            let Some(ch) = tuinix::Char::new(cell.ch, usize::from(cell.width), convert_style(cell))
             else {
                 continue;
             };
@@ -154,17 +158,25 @@ pub fn draw_sheet_grid(frame: &mut tuinix::Frame, grid: &SheetGrid) {
     }
 }
 
-/// Converts a [`termnix`] cell style into a [`tuinix`] style.
+/// Converts a [`termnix`] cell into the [`tuinix`] style it is drawn with.
 ///
 /// The two crates describe the same thing under different names: `termnix`
 /// spells "the terminal's default" as `None`, which is what `tuinix` uses too,
 /// so the two colors map across unchanged. The flags `tuinix` has no field for
 /// (italic, blink, dim, strikethrough) are dropped rather than guessed at.
-fn convert_style(style: termnix::Style) -> tuinix::Style {
+///
+/// The underline is kept only when the cell's glyph is not a space. `termnix`
+/// gives a blank cell the pen that was current when it was written or erased,
+/// as a terminal does, so an erase under an underlined pen leaves a run of
+/// underlined blanks; drawn with the underline, they read as the underline
+/// running on past the text that set it. An underline belongs to the text above
+/// it, and a space has no text to underline, so the underline is dropped there.
+fn convert_style(cell: &termnix::Cell) -> tuinix::Style {
+    let style = cell.style;
     tuinix::Style {
         bold: style.bold,
         italic: style.italic,
-        underline: style.underline,
+        underline: style.underline && cell.ch != ' ',
         reverse: style.reverse,
         fg_color: convert_color(style.foreground),
         bg_color: convert_color(style.background),

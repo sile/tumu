@@ -366,6 +366,79 @@ fn a_full_screen_sheet_puts_its_contents_at_the_top_whatever_the_orientation() {
 }
 
 #[test]
+fn a_blank_cell_carries_no_underline_however_its_pen_was_set() {
+    // A cell that holds no glyph draws no underline: an underline belongs to
+    // the text above it. `termnix` gives a blank the pen that was current when
+    // it was written or erased, so an erase under an underlined pen marks a
+    // run of blank cells underlined; drawn as they stand, the underline would
+    // read as running on past the text that set it.
+    //
+    // The frame gets a row that says exactly that: `foo` underlined, then two
+    // underlined blanks (the erase), then a plain blank, then `bar`.
+    let underlined = termnix::Style {
+        underline: true,
+        ..termnix::Style::default()
+    };
+    let plain = termnix::Style::default();
+    let cell = |ch: char, style: termnix::Style| termnix::Cell {
+        ch,
+        width: 1,
+        style,
+    };
+    let row = vec![
+        cell('f', underlined),
+        cell('o', underlined),
+        cell('o', underlined),
+        cell(' ', underlined),
+        cell(' ', underlined),
+        cell(' ', plain),
+        cell('b', plain),
+        cell('a', plain),
+        cell('r', plain),
+    ];
+    let state = started(24, 40, VERTICAL);
+    let rows = vec![row.as_slice()];
+    let grid = tumu::SheetGrid {
+        rows,
+        history_rows: 0,
+        cursor: termnix::Position { row: 0, col: 0 },
+        cursor_visible: false,
+    };
+    let contents = grids_of(grid);
+
+    let frame = tumu::frame(&state, &contents);
+
+    assert_eq!(
+        row_text(&frame, 0).trim_end(),
+        "foo   bar",
+        "the blanks are still blanks"
+    );
+    // The frame visits every position of row 0 left to right; the first nine
+    // are the cells the grid gave it.
+    let cells: Vec<(char, bool)> = frame
+        .chars()
+        .filter(|(position, _)| position.row == 0)
+        .take(9)
+        .map(|(_, ch)| (ch.value(), ch.style().underline))
+        .collect();
+    assert_eq!(
+        cells,
+        [
+            ('f', true),
+            ('o', true),
+            ('o', true),
+            (' ', false),
+            (' ', false),
+            (' ', false),
+            ('b', false),
+            ('a', false),
+            ('r', false),
+        ],
+        "the underlined text keeps its underline, a blank draws none, and the plain text stays plain"
+    );
+}
+
+#[test]
 fn the_border_label_follows_the_configured_prefix_character() {
     // The label names the key that is actually in force, so a state built with
     // another prefix character must show that character and not the default.
