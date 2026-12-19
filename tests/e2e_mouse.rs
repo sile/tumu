@@ -1,4 +1,5 @@
-//! End-to-end tests for mouse handling: a click moves focus, and nothing else.
+//! End-to-end tests for mouse handling: what a report reaches, and where the
+//! focus ends up.
 //!
 //! These drive the real binary through mouse reports, the way a terminal would,
 //! and read the resulting grid back. Focus is visible in the border -- only the
@@ -31,6 +32,25 @@ const LOWER_SHEET_COL: u16 = 60;
 
 /// The column inside the upper sheet of a 80-column terminal.
 const UPPER_SHEET_COL: u16 = 10;
+
+/// The column a press at [`LOWER_SHEET_COL`] has in the lower sheet's grid.
+///
+/// The lower sheet of a horizontal split starts at column 40, so the press is
+/// grid column 20 -- column 21 on the wire, one-based.
+const LOWER_GRID_COL: u16 = LOWER_SHEET_COL - 40;
+
+/// The screen row a press on the lower sheet is sent on.
+const PRESS_ROW: u16 = 5;
+
+/// The row that press has in the lower sheet's grid, on the wire.
+///
+/// A horizontal sheet's header takes the sheet's row 0 and its content starts
+/// at the sheet's own row 1 (`sheet_content_origin`), so the press on screen
+/// row 5 is grid row 4 -- row 5 on the wire, one-based. The wire number
+/// coinciding with the screen row is a coincidence of the header sitting on
+/// the screen's row 0; the `- 1` is the header row and the `+ 1` is SGR's
+/// one-based numbering.
+const LOWER_GRID_ROW_ON_WIRE: u16 = PRESS_ROW - 1 + 1;
 
 /// Reads the upper sheet's header (columns 0..40 of row 0).
 fn upper_header(tumu: &e2e::TumuHarness) -> String {
@@ -409,36 +429,83 @@ fn a_wheel_turn_does_not_move_the_focus() {
 }
 
 #[test]
-fn a_click_outside_a_mouse_tracking_child_still_moves_focus() {
-    // The upper sheet runs a program that tracks the mouse; the lower one does
-    // not. A click on the lower sheet is a click on tumu's chrome, not on the
-    // program, so it must move the focus rather than be swallowed by the
-    // tracking child. The report is still tumu's because it lands outside the
-    // focused sheet's region.
-    let shell = mouse_asking_shell("neighbour-focus");
-    let mut tumu = e2e::TumuHarness::with_shell_and_orientation(
+fn a_click_on_a_sheet_that_does_not_ask_moves_the_focus_alone() {
+    // The upper sheet -- an editor sheet, opened by `prefix l` -- tracks the
+    // mouse; the lower sheet is a shell that does not. A click on the lower
+    // sheet moves the focus to it, and the press reaches no child: the tracking
+    // child is not what the click landed on, and the sheet it focused has not
+    // asked for the mouse, so the click is tumu's alone.
+    let shell = silent_shell("neighbour-noask");
+    let editor = mouse_asking_shell("neighbour-editor");
+    let mut tumu = e2e::TumuHarness::with_shell_and_editor_and_orientation(
         24,
         80,
         shell.to_str().expect("utf-8 path"),
+        editor.to_str().expect("utf-8 path"),
         "horizontal",
     );
     tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
-    tumu.send_char('c');
+    tumu.send_char('l');
     wait_for_focus(&mut tumu, true);
-    // The new top sheet runs the mouse-asking script; wait for its ask to land
-    // (both sheets' asks, so the marker cannot be the pre-split one's).
-    wait_for_two_asks(&mut tumu);
+    // The editor on top is asking for the mouse; wait for its ask to land before
+    // a click is sent, so the click cannot arrive before there is anything
+    // tracking to (wrongly) forward to.
+    tumu.wait_for_text("MOUSE-ASKED");
 
-    // Click the lower sheet: focus moves down, and the label moves with it. The
-    // tracking child did not get the report, so no `od` line appears.
-    tumu.click(5, LOWER_SHEET_COL);
+    tumu.click(PRESS_ROW, LOWER_SHEET_COL);
     wait_for_focus(&mut tumu, false);
+
+    // The editor's reader is still waiting: a round of pumping is what lets a
+    // report reach it if one had been sent, and none is on the screen after it.
+    tumu.wait_until("a round to act", |_| true);
     assert!(
-        !tumu.screen_text().contains(";61;6M"),
-        "the report for the lower sheet is not forwarded to the tracking child:\n{}",
+        !tumu.screen_text().contains(&format!(
+            ";{};{LOWER_GRID_ROW_ON_WIRE}M",
+            LOWER_GRID_COL + 1
+        )),
+        "the click is not forwarded to a sheet that did not ask:\n{}",
         tumu.screen_text()
     );
+}
+
+#[test]
+fn the_click_that_focuses_a_tracking_sheet_is_delivered_to_it() {
+    // The upper sheet -- an editor sheet, opened by `prefix l` -- does not ask
+    // for the mouse; the lower one is a shell that does. The click that moves
+    // the focus down is the click on the tracking program, so it is delivered
+    // to that program's child as well: the first click works, with no second
+    // click needed to arm the sheet.
+    let shell = mouse_asking_shell("first-click");
+    let editor = script_without_ask("first-click-editor");
+    let mut tumu = e2e::TumuHarness::with_shell_and_editor_and_orientation(
+        24,
+        80,
+        shell.to_str().expect("utf-8 path"),
+        editor.to_str().expect("utf-8 path"),
+        "horizontal",
+    );
+    tumu.wait_for_text("[C-q ...]");
+    tumu.send_prefix();
+    tumu.send_char('l');
+    wait_for_focus(&mut tumu, true);
+    // The editor's sheet is up and its child has run; the shell below still
+    // waits on its reader, its ask long since landed.
+    tumu.wait_for_text("MOUSE-ASKED");
+
+    tumu.click(PRESS_ROW, LOWER_SHEET_COL);
+
+    // The focus moved down, the label with it, and the shell's child read the
+    // press: an SGR left press at the cell the click landed on, in the lower
+    // sheet's own grid -- column 21 and row 5 on the wire, one-based (screen
+    // row 5 minus the header row 0 is grid row 4).
+    tumu.wait_until("the lower child sees the press", |h| {
+        h.screen_text().contains(&format!(
+            "<0;{};{LOWER_GRID_ROW_ON_WIRE}M",
+            LOWER_GRID_COL + 1
+        ))
+    });
+    wait_for_focus(&mut tumu, false);
 }
 
 #[test]

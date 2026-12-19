@@ -717,6 +717,7 @@ impl App {
                 self.dispatch(actions)?;
             }
             tuinix::Input::Mouse(mouse) => {
+                self.settle_ask_under_press(mouse);
                 let actions = self.update_state(tumu::Event::Mouse(mouse));
                 self.dispatch(actions)?;
             }
@@ -778,12 +779,54 @@ impl App {
         let Some(index) = self.state.focused_index() else {
             return false;
         };
+        self.session_wants_mouse(index)
+    }
+
+    /// Returns whether the child of the sheet at `index` is asking for the mouse.
+    ///
+    /// The same ask as [`focused_session_wants_mouse`](App::focused_session_wants_mouse)
+    /// for the sheet the focus is not on: a sheet with no session, or one whose
+    /// child has not started or has gone, has nothing to ask and answers
+    /// `false`.
+    fn session_wants_mouse(&self, index: usize) -> bool {
         let Some(id) = self.session_at(index) else {
             return false;
         };
         self.sessions
             .get(&id)
             .is_some_and(|session| session.terminal_state().modes().mouse.is_active())
+    }
+
+    /// Tells the core the ask of the sheet a left press is about to focus.
+    ///
+    /// The core decides whether the click that moves the focus is also a
+    /// report for the child it moved to, and it can only read that ask from
+    /// `mouse_wanted` -- which, after the focus has moved, is the new sheet's
+    /// ask. The state's bit is settled for the *focused* sheet after every
+    /// event, so a press that would focus a different sheet needs that sheet's
+    /// ask settled into the bit first, and the edge is the side that can read
+    /// it. A press that lands on the focused sheet, or outside every sheet,
+    /// needs nothing: the bit is already the focused sheet's ask, and nothing
+    /// is there to move to.
+    ///
+    /// Only a left press can move the focus, so only it looks ahead; settling
+    /// the bit for a wheel or a drag would mis-route the report, since the
+    /// routing above the focus branch reads the bit as the focused sheet's
+    /// ask.
+    fn settle_ask_under_press(&mut self, mouse: tuinix::MouseInput) {
+        if mouse.kind != tuinix::MouseInputKind::LeftPress {
+            return;
+        }
+        let Some(index) = self.state.sheet_at(mouse.position) else {
+            return;
+        };
+        if Some(index) == self.state.focused_index() {
+            return;
+        }
+        let wanted = self.session_wants_mouse(index);
+        if wanted != self.state.mouse_wanted() {
+            self.state.update(tumu::Event::MouseWanted(wanted));
+        }
     }
 
     /// Carries out a batch of core actions.

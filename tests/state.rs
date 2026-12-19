@@ -1696,18 +1696,64 @@ fn a_child_that_asked_for_the_mouse_gets_a_report_inside_its_own_region() {
 }
 
 #[test]
-fn a_click_outside_a_mouse_tracking_child_moves_the_focus_instead() {
+fn a_click_on_another_sheet_whose_child_does_not_ask_moves_only_the_focus() {
     let mut state = state_with(24, 80, 2);
-    state.update(tumu::Event::MouseWanted(true));
 
-    // The click is in the sheet *below* (columns 40..80), which is outside the
-    // focused child's region. The child's grid is the whole of what it can have
-    // a report about, so a click on its neighbour is tumu's: the focus moves and
-    // nothing is forwarded. This is how the user leaves a tracking program.
+    // The click is in the sheet *below* (columns 40..80), whose child has not
+    // asked for the mouse: the sheet has nothing to hear about it, so the click
+    // is tumu's alone and only moves the focus.
     let actions = state.update(tumu::Event::Mouse(click(5, 60)));
 
     assert_eq!(state.focused, Some(state.stack.sheets()[1].0));
     assert!(actions.is_empty(), "nothing is forwarded: {actions:?}");
+}
+
+#[test]
+fn a_click_on_another_sheet_whose_child_asks_moves_the_focus_and_is_forwarded() {
+    let mut state = state_with(24, 80, 2);
+    // The ask the edge settles before routing a press that would move the
+    // focus: `mouse_wanted` is then the ask of the sheet the press lands on, not
+    // of the one the focus is leaving.
+    state.update(tumu::Event::MouseWanted(true));
+
+    // The click is in the sheet *below* (columns 40..80), outside the focused
+    // child's region, so it is tumu's and moves the focus. The sheet it moves to
+    // is asking for the mouse, so the press is also the new child's: the first
+    // click on a tracking program reaches it.
+    let actions = state.update(tumu::Event::Mouse(click(5, 60)));
+
+    assert_eq!(state.focused, Some(state.stack.sheets()[1].0));
+    assert!(
+        matches!(
+            actions.as_slice(),
+            [tumu::Action::SendMouseToFocused {
+                index: 1,
+                held: None,
+                ..
+            }]
+        ),
+        "the press goes to the sheet it focused: {actions:?}"
+    );
+
+    // The press was the new child's, so it armed the button the way a press
+    // inside the region does: a drag that follows the click is still the new
+    // child's, and names the button it saw pressed.
+    let actions = state.update(tumu::Event::Mouse(mouse(
+        tuinix::MouseInputKind::Drag,
+        5,
+        62,
+    )));
+    assert!(
+        matches!(
+            actions.as_slice(),
+            [tumu::Action::SendMouseToFocused {
+                index: 1,
+                held: Some(tuinix::MouseInputKind::LeftPress),
+                ..
+            }]
+        ),
+        "the drag follows the click onto the new child: {actions:?}"
+    );
 }
 
 #[test]
