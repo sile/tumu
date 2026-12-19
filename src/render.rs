@@ -274,10 +274,19 @@ pub fn frame(state: &State, contents: &SheetGrids) -> tuinix::Frame {
             };
             let mut content = tuinix::Frame::new(content_size);
             draw_sheet_grid(&mut content, grid);
-            // The content frame sits where `sheet_content_origin` puts it: the
-            // sheet's own corner vertically (the border is the last row), one
-            // row down horizontally (the border is the header).
-            sheet_frame.put_frame(sheet_content_origin(orientation), &content);
+            // The content frame sits where `sheet_content_origin` puts it for a
+            // bordered sheet: the sheet's own corner vertically (the border is
+            // the last row), one row down horizontally (the border is the
+            // header). A full-screen sheet has no border and no header, so its
+            // content fills its frame from the corner, whichever way the stack
+            // runs -- the same origin `content_region_of` gives it, which is
+            // where the cursor is derived from.
+            let origin = if bordered {
+                sheet_content_origin(orientation)
+            } else {
+                tuinix::Position::ORIGIN
+            };
+            sheet_frame.put_frame(origin, &content);
         }
         screen.put_frame(region.position, &sheet_frame);
     }
