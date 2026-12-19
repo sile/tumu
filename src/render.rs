@@ -129,10 +129,10 @@ impl<'a> SheetGrids<'a> {
 /// its last row are dropped, so a grid larger than its frame is clipped rather
 /// than spilling onto a neighbour.
 ///
-/// Each cell is drawn with the style [`convert_style`] gives it, which keeps
-/// the underline off a cell whose glyph is a space: an erase under an
-/// underlined pen leaves those cells underlined, and drawn as such the
-/// underline reads as running on past the text that set it.
+/// Each cell is drawn in its own style, except that a cell whose glyph is a
+/// space is drawn without underline: an erase under an underlined pen leaves
+/// those cells underlined, and drawn as such the underline reads as running
+/// on past the text that set it.
 pub fn draw_sheet_grid(frame: &mut tuinix::Frame, grid: &SheetGrid) {
     let size = frame.size();
     for (row, cells) in grid.rows.iter().enumerate() {
