@@ -30,7 +30,30 @@ unchanged, exactly as when no alternative-screen program ran in between.
 
 ## Notes
 
-Not yet diagnosed. The guess is that the alternate screen's state is not
+Not yet diagnosed. Investigation so far (no repro yet):
+
+- `termnix` `?1049h`/`?1049l` calls `save_cursor`/`restore_cursor`, saving and
+  restoring the cursor, the pen, `wrap_pending` and origin, and switching between
+  the alternate and primary screens (the primary screen's contents stay). The pen
+  is restored, so the guess above (editor style leaking into the shell) does not
+  hold; the cursor reset to `(0, 0)` at `?1049h` applies to the alternate screen
+  only.
+- Tried the e2e harness with a script shell that writes `ESC[?1049h`, some
+  content, `ESC[?1049l`, then reads input: the child receives the same bytes as
+  with no alternate-screen round trip (the `echo` characters); no spaces.
+- Compared a real fish (`fish 4.9.3`, `exec fish --no-config` so a temporary prompt
+  setup) writing the same text in a sheet with and without a `?1049h`/`?1049l`
+  round trip in between: the screen was identical, no stray spaces. (The prompt
+  was not fully controlled by the probe, so this is not conclusive, but the round
+  trip itself did not insert spaces.)
+- A bare `?1049h`/`?1049l` round trip does not reproduce it in the current tumu.
+  The real trigger is likely something else the full-screen program does
+  (specific sequences from the actual editor, fish's bracketed-paste/mouse
+  modes, switching back to the primary screen vs. the alternate screen, etc.).
+  Next: get more conditions from the report (which editor, fish or sh, what the
+  typed input turned into) or log the input bytes an actual editor session
+  receives.
+ The guess is that the alternate screen's state is not
 fully restored on `1049 l`: the `termnix` `set_alternate` path restores the
 cursor but leaves the pen (`self.pen`) as the alternate screen left it, so a
 style change made in the editor is still active when the shell starts writing
