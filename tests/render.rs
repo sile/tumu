@@ -316,6 +316,56 @@ fn a_full_screen_sheet_draws_no_border_and_contents_fill_the_terminal() {
 }
 
 #[test]
+fn a_full_screen_sheet_puts_its_contents_at_the_top_whatever_the_orientation() {
+    // Horizontally a *bordered* sheet's content starts one row down: the first
+    // row is the header. A full-screen sheet has no header -- it draws no
+    // border -- so its content starts at the sheet's own corner, row 0, which
+    // is where the cursor is derived from (see `focused_cursor`). Painting it
+    // one row down here would show the cursor one row above its cell.
+    let mut state = started(24, 40, HORIZONTAL);
+    state.stack.push_top();
+    state.focused = Some(state.stack.sheets()[0].0);
+    state.update(tumu::Event::Key(tumu::prefix_key(
+        tumu::DEFAULT_PREFIX_CHAR,
+    )));
+    state.update(tumu::Event::Key(tuinix::KeyInput {
+        code: tuinix::KeyCode::Char('z'),
+        ctrl: false,
+        alt: false,
+    }));
+    assert!(state.full_screen, "the top sheet is full screen");
+
+    let top: Vec<termnix::Cell> = "TOP"
+        .chars()
+        .map(|ch| termnix::Cell {
+            ch,
+            width: 1,
+            style: termnix::Style::default(),
+        })
+        .collect();
+    let rows = vec![top.as_slice()];
+    let grid = tumu::SheetGrid {
+        rows,
+        history_rows: 0,
+        cursor: termnix::Position { row: 0, col: 0 },
+        cursor_visible: false,
+    };
+    let contents = grids_of(grid);
+
+    let frame = tumu::frame(&state, &contents);
+
+    assert_eq!(
+        row_text(&frame, 0).trim_end(),
+        "TOP",
+        "a full-screen sheet's content starts at the sheet's own corner"
+    );
+    assert!(
+        row_text(&frame, 1).trim().is_empty(),
+        "no row is reserved for a header the sheet does not draw"
+    );
+}
+
+#[test]
 fn the_border_label_follows_the_configured_prefix_character() {
     // The label names the key that is actually in force, so a state built with
     // another prefix character must show that character and not the default.
