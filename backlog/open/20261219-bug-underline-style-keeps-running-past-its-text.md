@@ -22,34 +22,45 @@ line, to the end of the screen, and reportedly beyond. Other attributes
 (bold, reverse, colours) do not seem to leak in the same way, or at least
 not as visibly.
 
-`src/render.rs` `draw_sheet_grid()` writes each cell with
-`convert_style(cell.style)`, which carries `underline` over as-is. The
-terminal is painted cell by cell and `tuinix::Style`'s `Display` (used by
-`Frame::render()`) resets with `\x1b[0` on every style change, so a leaked
-underline means the *cell* styles themselves carry `underline: true` for the
-blank cells past the text -- i.e. `termnix`'s emulator, not the renderer,
-is filling the rest of the grid with the pen's underline.
-
 ## Expected behavior
 
-`termnix::Terminal`'s documented contract is that SGR `4` sets underline and
-`24` clears it; the grid should carry the style each cell had when written,
-and blank cells that were never written should not be underlined. The
-underline should stop at the last cell of the underlined text.
+The underline should stop at the last cell of the underlined text.
 
 ## Notes
 
-The most likely cause is in `termnix`: a blank cell written after the
-underline is switched off (or never switched on) inherits the pen's
-underline, or the blank fill of a cleared line/row takes the current pen
-state instead of the default style. A short reproduction against
-`termnix::Terminal::new(...).feed(b"\x1b[4mfoo\x1b[24m")` showing what
-`cell(row, col).style.underline` is for the cells after `foo` would pin it
-down.
+Investigated so far (probes were scratch files, not kept):
 
-If the bug turns out to be in the renderer (`draw_sheet_grid` not resetting
-something), the fix belongs there instead; the first step is to check
-whether the cell styles from `termnix` already carry the stray underline.
+- `termnix` records underline faithfully. `\e[4mfoo\e[24m` and
+  `\e[4mfoo\e[0m` leave the cells after `foo` with `underline: false`. Fish's
+  own wire bytes for `set_color --underline; echo -n foo; set_color normal`
+  are `\e[4m...\e[m`, i.e. SGR 0, and a fish prompt captured through a PTY
+  showed no stray underline either.
+- What `termnix` does mark as underlined is every cell *written or erased
+  under an underlined pen*: `\e[4m\e[K`, `\e[4m\e[2J`, blank spaces written
+  while underlined, and lines scrolled in while the pen is underlined. A
+  real terminal draws those cells underlined too, so that part is not a bug:
+  it is the pen state where fish left it (e.g. an erase after printing
+  underlined text without resetting first).
+- `src/render.rs` `convert_style` carries `underline` over as-is, and
+  `tuinix::Style`'s `Display` emits `\x1b[0;4m` for such a cell; a probe
+  showed tumu's `Frame::render` really does send `\x1b[0;4m  ` for outlined
+  blank cells. So the underline on those cells reaches the host terminal.
+
+Open questions:
+
+- Whether the trigger is fish leaving the pen underlined while it repaints
+  (erase-to-end-of-line, clear) or a host terminal drawing an underlined
+  blank cell in a way real terminals differ on (some draw the underline
+  under the spaces; others treat a blank cell's attributes as background).
+- `tuinix::Frame::render` skips unchanged cells against `prev` but tracks
+  `last_style` only for the cells it *emitted*: after an emitted underlined
+  cell, a skipped cell's style is not re-sent, so the host pen (and the
+  background attribute of the skipped blank) can carry over. Confirm
+  whether this can turn a single underlined blank into a visible run.
+
+Possible fixes, undecided: do not draw underline on blank cells in
+`src/render.rs`, or fix `tuinix::Frame::render`'s style tracking, or leave
+it to fish/termnix if the cells really are faithful.
 
 ## Outcome
 
