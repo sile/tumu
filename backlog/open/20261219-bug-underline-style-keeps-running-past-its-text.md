@@ -45,6 +45,15 @@ Investigated so far (probes were scratch files, not kept):
   `tuinix::Style`'s `Display` emits `\x1b[0;4m` for such a cell; a probe
   showed tumu's `Frame::render` really does send `\x1b[0;4m  ` for outlined
   blank cells. So the underline on those cells reaches the host terminal.
+- Fish driven through the real `tumu` binary (e2e harness, prompt using
+  `set_color --underline`) never left underlined blanks after the prompt, in
+  the cases tried: prompt install, a long wrapped command, Ctrl-U, backspace,
+  Ctrl-W, Ctrl-H, resize, clear, and scrolling at the bottom of the screen.
+  Fish's own wire bytes put the reset (\e[m) before every erase-to-end-of-line
+  and cursor redraw it captures. So the common path does not reproduce the
+  leak; the cells that do carry the underline are ones covered above.
+- The `termnix` side was reported to the project; its feedback item was
+  closed without a code change.
 
 Open questions:
 
@@ -53,10 +62,10 @@ Open questions:
   blank cell in a way real terminals differ on (some draw the underline
   under the spaces; others treat a blank cell's attributes as background).
 - `tuinix::Frame::render` skips unchanged cells against `prev` but tracks
-  `last_style` only for the cells it *emitted*: after an emitted underlined
-  cell, a skipped cell's style is not re-sent, so the host pen (and the
-  background attribute of the skipped blank) can carry over. Confirm
-  whether this can turn a single underlined blank into a visible run.
+  `last_style` only for the cells it *emitted*: a skipped cell between two
+  emitted ones gets no reset of its own. Probed it: the skipped cell is
+  already painted correctly on the host and the next emitted cell carries
+  its full style, so this does not produce a visible run by itself.
 
 Possible fixes, undecided: do not draw underline on blank cells in
 `src/render.rs`, or fix `tuinix::Frame::render`'s style tracking, or leave
