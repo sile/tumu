@@ -317,17 +317,6 @@ fn a_full_screen_sheet_draws_no_border_and_contents_fill_the_terminal() {
 
 #[test]
 fn a_full_screen_sheet_puts_its_contents_at_the_top_whatever_the_orientation() {
-    use termnix::{Cell, Style};
-
-    /// Builds a single-width cell holding `ch`.
-    fn cell(ch: char) -> Cell {
-        Cell {
-            ch,
-            width: 1,
-            style: Style::default(),
-        }
-    }
-
     // Horizontally a *bordered* sheet's content starts one row down: the first
     // row is the header. A full-screen sheet has no header -- it draws no
     // border -- so its content starts at the sheet's own corner, row 0, which
@@ -346,7 +335,14 @@ fn a_full_screen_sheet_puts_its_contents_at_the_top_whatever_the_orientation() {
     }));
     assert!(state.full_screen, "the top sheet is full screen");
 
-    let top: Vec<Cell> = "TOP".chars().map(cell).collect();
+    let top: Vec<termnix::Cell> = "TOP"
+        .chars()
+        .map(|ch| termnix::Cell {
+            ch,
+            width: 1,
+            style: termnix::Style::default(),
+        })
+        .collect();
     let rows = vec![top.as_slice()];
     let grid = tumu::SheetGrid {
         rows,
