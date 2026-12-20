@@ -328,6 +328,131 @@ fn the_grep_sheet_command_runs_the_grep_browser_in_a_new_top_sheet() {
 }
 
 #[test]
+fn the_diff_sheet_command_replaces_an_existing_diff_sheet() {
+    // A tool is most often wanted once: a chord pressed when its sheet is
+    // already in the stack closes that sheet and opens a fresh one on top,
+    // which now looks at the directory the focused sheet is in. Removing and
+    // pushing in one handler is what keeps the frame from showing the stack
+    // without the tool in between.
+    let mut state = state_with(24, 80, 1);
+    run_command(&mut state, 'd');
+    assert_eq!(state.stack.len(), 2);
+    let actions = run_command(&mut state, 'd');
+    assert_eq!(state.stack.len(), 2, "one diff sheet, not two");
+    assert_eq!(
+        state
+            .stack
+            .sheets()
+            .iter()
+            .filter(|(_, sheet)| sheet.program == tumu::Program::Diff)
+            .count(),
+        1,
+        "the stack holds exactly one diff sheet"
+    );
+    // The old diff sheet had no session attached in a unit test, so there is
+    // nothing to close: the actions are the spawn and the resizes.
+    assert!(
+        matches!(
+            actions.first(),
+            Some(&tumu::Action::SpawnSession {
+                index: 0,
+                program: tumu::Program::Diff,
+                cwd_from: None
+            })
+        ),
+        "the new diff sheet is spawned on top, got {actions:?}"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|action| matches!(action, tumu::Action::CloseSession { .. }))
+    );
+}
+
+#[test]
+fn the_tool_replacement_closes_the_old_session_before_spawning_the_new_one() {
+    let mut state = state_with(24, 80, 1);
+    run_command(&mut state, 'd');
+    let old = session(42);
+    state.stack.attach_session(0, old);
+
+    let actions = run_command(&mut state, 'd');
+
+    assert_eq!(
+        actions.first(),
+        Some(&tumu::Action::CloseSession { session: old }),
+        "the old diff session is named first, so it is closed before the new child starts, got {actions:?}"
+    );
+    assert!(
+        matches!(
+            actions.get(1),
+            Some(&tumu::Action::SpawnSession {
+                index: 0,
+                program: tumu::Program::Diff,
+                ..
+            })
+        ),
+        "the new diff sheet is spawned right after, got {actions:?}"
+    );
+}
+
+#[test]
+fn the_grep_sheet_command_replaces_an_existing_grep_sheet_and_leaves_the_diff_sheet() {
+    let mut state = state_with(24, 80, 1);
+    run_command(&mut state, 'd');
+    run_command(&mut state, 's');
+    assert_eq!(state.stack.len(), 3);
+
+    let actions = run_command(&mut state, 's');
+
+    assert_eq!(state.stack.len(), 3, "one grep sheet replaces the other");
+    assert_eq!(
+        state
+            .stack
+            .sheets()
+            .iter()
+            .filter(|(_, sheet)| sheet.program == tumu::Program::Grep)
+            .count(),
+        1
+    );
+    assert_eq!(
+        state
+            .stack
+            .sheets()
+            .iter()
+            .filter(|(_, sheet)| sheet.program == tumu::Program::Diff)
+            .count(),
+        1,
+        "the diff sheet is left alone"
+    );
+    assert!(matches!(
+        actions.first(),
+        Some(&tumu::Action::SpawnSession {
+            index: 0,
+            program: tumu::Program::Grep,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_shell_sheet_is_never_replaced() {
+    let mut state = state_with(24, 80, 2);
+
+    let actions = run_command(&mut state, 'c');
+
+    assert_eq!(state.stack.len(), 3, "every prefix c adds a shell");
+    assert!(matches!(
+        actions.first(),
+        Some(&tumu::Action::SpawnSession {
+            index: 0,
+            program: tumu::Program::Shell,
+            ..
+        })
+    ));
+}
+
+#[test]
 fn the_tool_sheets_are_told_apart_from_each_other_and_from_the_shell() {
     // `d`, `s`, and `c` are three ways to add a sheet and differ only in what
     // runs in it, so the three programs must stay distinct: a shared variant

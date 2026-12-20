@@ -720,19 +720,45 @@ impl State {
     /// way and the new child takes the focus the same way, whatever it is. That
     /// is also why the tool sheets need no new action: an external command is
     /// spawned exactly as the shell is, by [`SpawnSession`](Action::SpawnSession).
+    ///
+    /// A tool -- `Program::Diff` or `Program::Grep` -- replaces an existing
+    /// sheet of the same tool instead of opening a second one: the old sheet
+    /// is removed and the new one pushed in the same step, so the stack holds
+    /// the tool sheet exactly once and the frame goes from the old sheet to
+    /// the new one in one repaint. The removed sheet's session is named before
+    /// the removal, as in [`handle_close_sheet`](State::handle_close_sheet),
+    /// and its `CloseSession` is returned before the new `SpawnSession` so the
+    /// old child is gone before the new one starts. A shell or an editor sheet
+    /// is never replaced: a second shell or editor is what `prefix c` and
+    /// `prefix l` are for.
     fn handle_new_sheet(&mut self, program: Program) -> Vec<Action> {
         // The session the focused sheet holds is where the new one should
         // start: a child opened from a shell that has `cd`-ed belongs in the
-        // same directory. It is read before the push, because the push moves
-        // the focused sheet off the top; a session names it across the move.
+        // same directory. It is read before the replacement, because removing
+        // the focused sheet or pushing the new one moves it; a session names
+        // it across any reordering.
         let cwd_from = self.focused_session();
-        let id = self.stack.push_top();
+        let mut actions = Vec::new();
+        if matches!(program, Program::Diff | Program::Grep)
+            && let Some(index) = self
+                .stack
+                .sheets()
+                .iter()
+                .position(|(_, sheet)| sheet.program == program)
+        {
+            let session = self.stack.sheets()[index].1.session;
+            self.stack.remove(index);
+            if let Some(session) = session {
+                actions.push(Action::CloseSession { session });
+            }
+        }
+        let id = self.stack.push_top_program(program.clone());
         self.focused = Some(id);
-        let mut actions = vec![Action::SpawnSession {
+        actions.push(Action::SpawnSession {
             index: STACK_TOP,
             program,
             cwd_from,
-        }];
+        });
         actions.extend(self.resize_actions());
         actions
     }
