@@ -3,7 +3,7 @@
 ## Goal
 
 The leak recorded in
-[20261220-bug-e2e-harness-leaves-sheet-shells-behind](20261220-bug-e2e-harness-leaves-sheet-shells-behind.md)
+[20261220-bug-e2e-harness-leaves-sheet-shells-behind](../closed/20261220-bug-e2e-harness-leaves-sheet-shells-behind.md)
 is shipped: after a run of the e2e tests, including a run where a test panics
 in the middle of a sheet, no process whose command line is one of the
 harness's `tumu-e2e-*-shell.sh` scripts is left running, and the e2e suite has
@@ -24,12 +24,14 @@ plan is closed saying why nothing was changed.
       still alive and sends `SIGKILL` to each one's process group before it
       closes the session. `/proc/<pid>/task/*/children` is not on this
       platform, and `tumu` itself was not needed.
-- [ ] Put the fix that worked into the tree, with the test from step one
+- [x] Put the fix that worked into the tree, with the test from step one
       passing on it and the rest of the e2e suite unchanged, and close
-      [20261220-bug-e2e-harness-leaves-sheet-shells-behind](20261220-bug-e2e-harness-leaves-sheet-shells-behind.md)
-      with that change named in its Outcome. Nothing of the fix is committed
-      yet: it was tried on `tests/e2e/mod.rs` and then taken back out, so the
-      tree is still the original one.
+      [20261220-bug-e2e-harness-leaves-sheet-shells-behind](../closed/20261220-bug-e2e-harness-leaves-sheet-shells-behind.md)
+      with that change named in its Outcome. The fix is in PR #6
+      (`35fbc67`, merged as `c9bda29`): `tests/e2e/mod.rs` and `tests/e2e_teardown.rs`.
+      `cargo fmt --check`, `cargo clippy --all-targets`, `cargo doc --no-deps`
+      and `cargo test --tests --no-fail-fast` all pass, and `ps` after the
+      run shows no harness shell left.
 
 ## Notes
 
@@ -53,40 +55,13 @@ already names.
 
 ## Outcome
 
-<!-- NOKORI_TODO: the one section written later, when `nokori close` moves
-this file. It stays empty while the plan is open, this comment and all, and
-the comment is deleted in the same edit that writes the section -- which is
-the close, since `close` refuses a file whose outcome is still empty.
+All three steps ran. Step one's two tests came into the tree as
+`tests/e2e_teardown.rs`, step two's answer is in `TumuHarness::drop` in
+`tests/e2e/mod.rs`, and step three is PR #6 (`35fbc67`, merged as
+`c9bda29`). The bug item is closed with the same change named in its
+Outcome. Nothing on the `tumu` side was needed: `tumu` itself is unchanged,
+and what it does for its children on exit is the separate question the bug
+item names. Not part of this plan: the `e2e_external` tool-sheet exit flake
+was seen again while checking the suite, with and without the fix; it is
+`20261220-bug-e2e-tool-sheet-exit-wait-flake`.
 
-The sections above are written before the item moves: by the time `nokori
-close` moves this file, they are written and their comments are gone.
-
-Those sections may be rewritten as long as the item is open, as often as the
-understanding changes. What they may not become is a description of work
-already done.
-
-Say which steps ran, which did not, and why the ones that did not were left
-out. Name the change that carried the plan out, or the item that did, when
-the work happened somewhere else.
-
-To refer to another item, link it:
-[20261114-bug-empty-input](../closed/20261114-bug-empty-input.md). Link only an item
-that is already closed: never link one that is still open, not even as
-background. The rule is about this section and not the file: a closed item
-may not cite an open one, while an open item may cite either, so a section
-above this one may link an open item. Run `nokori explain references` for the
-paths and the rule.
-
-An unchecked box in a closed plan means the step was decided against, not
-forgotten: `close` does not refuse a plan with steps left, so this section is
-where the decision is recorded. A plan that stops partway through and should
-be picked up again is not closed -- it stays in `backlog/open/` with the
-unchecked boxes showing where it stopped.
-
-Once this section is written, treat the file as closed: do not
-edit any part of it again, and append nothing later. If something turns up
-later, leave the file as it is and open a new item that cites this one and
-acts on it.
-
-Delete this comment in the same edit that writes the section, and commit both
-together with the move. -->

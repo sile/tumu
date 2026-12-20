@@ -119,6 +119,17 @@ A second round of probes narrowed it to the harness's `Drop`:
   shell keeps running after their `tumu` was stopped rather than by the
   `exec sleep 30` ones, which exit when the terminal goes away.
 
+The leak's cause is the harness's `Drop` asking the wrong question: it closed
+the PTY and left the rest to `Session`'s own `Drop`, which sends `SIGKILL` to
+`tumu`'s process group. A sheet's child is a session leader of its own
+(`termnix` starts it with `setsid`), so that signal never reaches it, and once
+`tumu` is gone the child is re-parented to PID 1 and the harness has no handle
+on it left. The fix is in PR #6 (`35fbc67`, merged as `c9bda29`): `TumuHarness::drop` reads `tumu`'s children
+with `ps` while `tumu` is still alive, sends `SIGKILL` to each child's process
+group, and only then closes the session. `tests/e2e_teardown.rs` holds it: a
+dropped harness and a panicking test, each with a chatty sheet shell; both
+fail without the `Drop` change and pass with it, and `ps` shows no shell left.
+
 What was tried and reverted: `force_terminate()` + `try_wait()` in
 `TumuHarness::drop` (no effect: `tumu` is still alive, `try_wait` sees
 `Ok(None)`), `force_terminate()` in `src/app.rs`'s `close_session` and at the
@@ -126,3 +137,13 @@ end of `run` (no effect either: the harness's own `Drop` kills `tumu` before
 the sheets are reaped), an e2e helper that listed the sheet shells, and a
 probe test. Nothing of that is in the tree; the item is back to open with the
 findings recorded.
+
+## Outcome
+
+Fixed in PR #6 (`35fbc67`, merged as `c9bda29`).
+`TumuHarness::drop` in `tests/e2e/mod.rs` now kills the process group of every
+child `tumu` still has (found with `children_of`, via `ps -A -o pid=,ppid=`)
+before it closes the session, and `tests/e2e_teardown.rs` checks that a
+dropped harness and a panicking test leave no sheet shell behind. `tumu`
+itself was not changed: what it does for its children on exit stays a
+separate question.
