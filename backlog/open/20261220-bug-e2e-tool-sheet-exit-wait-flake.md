@@ -78,3 +78,13 @@ that through `App::reap_sessions` (`src/app.rs`), which reaps a session with
   still up. Counting the sheet borders, the way the scrollback editor test was
   fixed (`837bceb`), would be a cleaner wait but would not by itself explain
   the sheet staying up for ten seconds.
+- Probe on a failing run (a temporary dump of each session from `src/app.rs`,
+  reverted afterwards): the tool session sits in termnix's `Eof` phase with
+  `try_wait()` returning `None` while its child is a zombie (`Z`, `pid` still
+  `Some`, `interests` empty, `pump_io` a no-op, write queue empty, read buffer
+  empty). So `reap_sessions` never sees the exit and the sheet is never closed.
+  The zombie is the tool's own shell (the child of the PTY); `Child::try_wait`
+  ought to report it, so the question is why termnix does not reach it; the
+  next step is to read how termnix's `Pty::Live` `try_wait` is called from the
+  `Eof` phase and to probe whether `try_wait` is called at all in the failing
+  run.
