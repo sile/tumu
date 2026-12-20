@@ -66,6 +66,16 @@ impl Stack {
         self.push_top_role(crate::SheetRole::Normal)
     }
 
+    /// Pushes a new sheet run by `program` onto the top of the stack and
+    /// returns its id.
+    ///
+    /// The sibling of [`push_top_role`](Stack::push_top_role): the role says
+    /// what kind of sheet it is for the view, the program what the core opened
+    /// it to run. A new sheet is [`Normal`](crate::SheetRole::Normal).
+    pub fn push_top_program(&mut self, program: crate::Program) -> SheetId {
+        self.push_top_role_and_program(crate::SheetRole::Normal, program)
+    }
+
     /// Pushes a new sheet with the given role onto the top of the stack and
     /// returns its id.
     ///
@@ -74,10 +84,21 @@ impl Stack {
     /// the sheet's life. Everything else -- the session, the title -- is filled
     /// in as it arrives; see [`Sheet`](crate::Sheet).
     pub fn push_top_role(&mut self, role: crate::SheetRole) -> SheetId {
+        self.push_top_role_and_program(role, crate::Program::Shell)
+    }
+
+    /// Pushes a new sheet with the given role run by `program` onto the top of
+    /// the stack and returns its id.
+    pub fn push_top_role_and_program(
+        &mut self,
+        role: crate::SheetRole,
+        program: crate::Program,
+    ) -> SheetId {
         let id = SheetId::new(self.next_id);
         self.next_id = std::num::NonZeroU64::new(self.next_id.get() + 1)
             .expect("an id past the last used is non-zero");
-        self.sheets.insert(0, (id, Sheet::with_role(role)));
+        self.sheets
+            .insert(0, (id, Sheet::with_role_and_program(role, program)));
         id
     }
 

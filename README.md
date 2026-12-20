@@ -168,6 +168,12 @@ is painted by tumu, so the tool is a child of tumu and its exit closes the sheet
 through the ordinary session-exit path. Nothing is handed over, exactly as for
 the editor sheet `prefix l` opens.
 
+A tool sheet is opened once per tool: pressing `prefix d` when a diff sheet is
+already in the stack closes that sheet and opens a fresh one on top, in the
+focused sheet's directory -- the tool is restarted rather than a second copy
+being stacked. `prefix s` does the same for the grep sheet, and a shell sheet
+(`prefix c`) is always a new sheet.
+
 The tool is a child, not a program tumu knows how to speak to: no pattern or
 revision is passed in, so the tool starts on its own prompt and the search or the
 diff is chosen inside it. Where it looks is where the sheet is started -- the
@@ -261,8 +267,8 @@ the two never collide: any character may be the prefix, even one a chord uses,
 and the setting needs no check against the binding table.
 
 - `prefix c` -- new sheet on top (runs the shell)
-- `prefix d` -- new sheet running the diff browser (`mamediff`)
-- `prefix s` -- new sheet running the grep browser (`mamegrep`)
+- `prefix d` -- diff-browser sheet (`mamediff`); replaces an existing one
+- `prefix s` -- grep-browser sheet (`mamegrep`); replaces an existing one
 - `prefix x` -- open the extended menu (see below)
 - `prefix p` -- move the focus up (vertical) / left (horizontal)
 - `prefix n` -- move the focus down (vertical) / right (horizontal)

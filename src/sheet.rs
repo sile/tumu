@@ -13,7 +13,7 @@
 //! [ratio](crate::Ratio), so that a resize re-derives every region instead of
 //! leaving stale ones behind.
 
-use crate::TermnixSessionId;
+use crate::{Program, TermnixSessionId};
 
 /// What the core opened a sheet for.
 ///
@@ -59,6 +59,15 @@ pub struct Sheet {
     /// in the stack.
     pub role: SheetRole,
 
+    /// The program the core opened this sheet for.
+    ///
+    /// Set when the sheet is pushed and not changed afterwards, the way the
+    /// role is: a diff sheet stays the diff sheet it was opened as, even after
+    /// its session has attached and the session itself could no longer tell
+    /// (the child is just a child once it runs). The tool commands read it to
+    /// find the sheet of the tool they open instead of pushing a copy.
+    pub program: Program,
+
     /// The window title the child last set, or empty when it set none.
     ///
     /// The child owns this string: it arrives from OSC 0 / OSC 2 and is stored
@@ -76,9 +85,16 @@ impl Sheet {
 
     /// Makes a sheet with no session, no title, and the given role.
     pub const fn with_role(role: SheetRole) -> Self {
+        Self::with_role_and_program(role, Program::Shell)
+    }
+
+    /// Makes a sheet with no session, no title, the given role, and run by
+    /// `program`.
+    pub const fn with_role_and_program(role: SheetRole, program: Program) -> Self {
         Self {
             session: None,
             role,
+            program,
             title: String::new(),
         }
     }
