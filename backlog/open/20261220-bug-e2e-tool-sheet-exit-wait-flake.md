@@ -1,0 +1,80 @@
+# Bug: The e2e tool-sheet exit test times out about one run in five
+
+## Summary
+
+`tests/e2e_external.rs`'s `a_tool_sheet_that_exits_closes_and_leaves_the_shell`
+fails at its last wait with `timed out waiting for: the shell is the only sheet
+again`: the tool sheet that had printed `DIFF-TOOL-RUNNING` is still on the
+screen with no label after ten seconds, its child long gone. It fails about
+one full run of the test binary in five or six, and passes when the test is
+run on its own. The tree before the e2e teardown plan's change showed the same
+failure, so it is not that change.
+
+## Reproduction
+
+```
+$ cargo test --test e2e_external
+# repeat; about one run in five fails
+```
+
+The failing test, in `tests/e2e_external.rs`:
+
+```rust
+let shell = script("exit-shell", "echo SHELL-RUNNING; exec sleep 30");
+let tool = script("exit-tool", "echo DIFF-TOOL-RUNNING; sleep 1");
+...
+tumu.send_prefix();
+tumu.send_char('d');
+tumu.wait_for_text("DIFF-TOOL-RUNNING");
+tumu.wait_until("the shell is the only sheet again", |h| {
+    h.screen_rows()[39].starts_with("└ [C-q ...]")
+});
+```
+
+## Observed behavior
+
+On the failure the screen is the two-sheet layout with the tool sheet still on
+top and unlabeled, and the shell below with the label:
+
+```
+DIFF-TOOL-RUNNING
+
+
+...
+└ [C-q ...] ──────────────────
+SHELL-RUNNING
+
+
+...
+└─────────────────────────────
+```
+
+The tool sheet stays up until the wait gives up ten seconds later, so its
+session's exit never reached `reap_sessions` in the test's `tumu`.
+
+## Expected behavior
+
+The README's Tool sheets section says: "the tool is a child of tumu and its
+exit closes the sheet through the ordinary session-exit path." `tumu` does
+that through `App::reap_sessions` (`src/app.rs`), which reaps a session with
+`Session::try_wait` and turns its exit into `SessionExited`, which
+`State::handle_session_exited` turns into removing the sheet.
+
+## Notes
+
+- Whether this is a bug in `tumu` or in the test is not settled. The
+  evidence for the test: run alone the test passed ten of ten times, and
+  when it fails the whole ten-second `WAIT_TIMEOUT` is used, though the poll
+  loop runs `drain_sessions` (and so `reap_sessions`) on every round and is
+  woken by the other tests running in parallel. That points at the exit not
+  being seen in the failing run, not at a late frame.
+- Where to look first: whether the tool session's child has been reaped by
+  the time of the failure (`Session::try_wait`, `status`, `exit_status`) and
+  whether the poll loop wakes after the `sleep 1` tool exits. A probe that
+  prints that state every round of a failing run would say which side it is
+  on.
+- The test's wait is also the part most exposed: it matches a row that can
+  still show the shell's old label before the tool exits, while the sheet is
+  still up. Counting the sheet borders, the way the scrollback editor test was
+  fixed (`837bceb`), would be a cleaner wait but would not by itself explain
+  the sheet staying up for ten seconds.

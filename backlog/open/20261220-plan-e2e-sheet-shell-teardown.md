@@ -13,21 +13,23 @@ plan is closed saying why nothing was changed.
 
 ## Steps
 
-- [ ] Reproduce the leak as a failing test: a test that panics while a sheet's
-      chatty shell is running, then sees the shell still alive after the
-      harness is gone. It fails on today's tree; the process that confirms the
-      leak is listed in the Notes, so the condition is known rather than
-      guessed.
-- [ ] Find which of the two ends the kill has to come from: the harness's
-      `Drop` (sending `SIGKILL` to the sheet shells' process groups, by the
-      pids it reads out of `/proc/<tumu pid>/task/*/children` before it kills
-      `tumu`), or `tumu` itself (killing its children's process groups when it
-      exits or is signalled). Each is tried against the failing test from step
-      one and the reason it does or does not work is written down.
+- [x] Reproduce the leak as a failing test: a test that drops (and one that
+      panics through) a harness whose sheet runs a chatty shell, then sees the
+      shell still alive. Both failed on the original tree and passed with the
+      fix. The tests were written in a scratch copy during the investigation
+      and are not in the tree yet; step three would add them as
+      `tests/e2e_teardown.rs`.
+- [x] Find which of the two ends the kill has to come from. The harness's
+      `Drop` does it: it reads `tumu`'s children with `ps` while `tumu` is
+      still alive and sends `SIGKILL` to each one's process group before it
+      closes the session. `/proc/<pid>/task/*/children` is not on this
+      platform, and `tumu` itself was not needed.
 - [ ] Put the fix that worked into the tree, with the test from step one
       passing on it and the rest of the e2e suite unchanged, and close
       [20261220-bug-e2e-harness-leaves-sheet-shells-behind](20261220-bug-e2e-harness-leaves-sheet-shells-behind.md)
-      with that change named in its Outcome.
+      with that change named in its Outcome. Nothing of the fix is committed
+      yet: it was tried on `tests/e2e/mod.rs` and then taken back out, so the
+      tree is still the original one.
 
 ## Notes
 
