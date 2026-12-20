@@ -68,11 +68,18 @@ fn the_editor_receives_the_sheet_scrollback_and_closes_on_exit() {
     });
 
     // The editor's own exit closes its sheet through the ordinary session-exit
-    // path, so the stack is back to the one sheet it started with: the label is
-    // on the only border there is, the last row.
+    // path, so the stack is back to the one sheet it started with: exactly one
+    // border row, the shell's own bottom row, carrying the label. Counting the
+    // corners rather than looking at one row is what keeps the wait from
+    // matching the two-sheet layout: two sheets are 20 rows each, so the lower
+    // sheet's border is row 39 too and reads the same until its rows are gone.
     tumu.wait_until("the shell is the only sheet again", |h| {
         let rows = h.screen_rows();
-        rows[rows.len() - 1].starts_with("└ [C-q ...]")
+        let corners = rows.iter().filter(|row| row.starts_with('└')).count();
+        corners == 1
+            && rows
+                .last()
+                .is_some_and(|row| row.starts_with("└ [C-q ...]"))
     });
 }
 

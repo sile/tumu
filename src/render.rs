@@ -392,6 +392,11 @@ fn border_label(prefix_char: char) -> String {
 /// written down a column is a staircase of single characters; a header row is
 /// the horizontal counterpart of the vertical bottom row.
 ///
+/// Every cell of the border row is bold when the sheet is focused and
+/// [`Style::RESET`](tuinix::Style::RESET) when it is not: the corner, the label,
+/// the title and the rule are one line, so they carry one weight. That weight
+/// is the whole of the style -- the border picks no color of its own.
+///
 /// The frame is the sheet's own, so a border that would cross its right edge is
 /// clipped here and cannot reach a neighbour. A title is the child's, so it may
 /// hold any character at all; its width is measured rather than assumed.
@@ -423,40 +428,35 @@ pub fn sheet_frame(
         line.push(' ');
     }
 
+    // The border is the last row vertically and the first row horizontally;
+    // the text runs left to right from the sheet's left edge and stops at its
+    // right edge either way.
+    let row = match orientation {
+        crate::Orientation::Vertical => size.rows.saturating_sub(1),
+        crate::Orientation::Horizontal => 0,
+    };
+    // Every cell of the border row carries the same weight: bold when the sheet
+    // is focused, plain when it is not. The corner, the label, the title and
+    // the rule are one line, and a line with parts in two weights reads as a
+    // piece of it highlighted rather than the row being the focused one. The
+    // weight is the whole of the style -- no color is chosen here, so the border
+    // keeps the terminal's own colors.
+    let style = if focused {
+        tuinix::Style::RESET.bold()
+    } else {
+        tuinix::Style::RESET
+    };
     let mut frame = tuinix::Frame::new(size);
-    match orientation {
-        crate::Orientation::Vertical => {
-            // The border is the last row; the text runs left to right from the
-            // sheet's left edge and stops at its right edge.
-            let row = size.rows.saturating_sub(1);
-            let right = size.cols;
-            let start = tuinix::Position { row, col: 0 };
-            let after_text = push_str(&mut frame, start, right, &line);
-            // The rule fills the rest of the row, corner to edge.
-            let mut position = after_text;
-            while position.col < right {
-                let Some(cell) = tuinix::Char::new(BORDER_RULE, 1, tuinix::Style::RESET) else {
-                    break;
-                };
-                position = frame.put_char(position, cell);
-            }
-        }
-        crate::Orientation::Horizontal => {
-            // The border is the first row, a header; the text runs left to right
-            // from the sheet's left edge and stops at its right edge, exactly
-            // like the vertical bottom row.
-            let right = size.cols;
-            let start = tuinix::Position { row: 0, col: 0 };
-            let after_text = push_str(&mut frame, start, right, &line);
-            // The rule fills the rest of the row, corner to edge.
-            let mut position = after_text;
-            while position.col < right {
-                let Some(cell) = tuinix::Char::new(BORDER_RULE, 1, tuinix::Style::RESET) else {
-                    break;
-                };
-                position = frame.put_char(position, cell);
-            }
-        }
+    let right = size.cols;
+    let start = tuinix::Position { row, col: 0 };
+    let after_text = push_str(&mut frame, start, right, &line, style);
+    // The rule fills the rest of the row, corner to edge.
+    let mut position = after_text;
+    while position.col < right {
+        let Some(cell) = tuinix::Char::new(BORDER_RULE, 1, style) else {
+            break;
+        };
+        position = frame.put_char(position, cell);
     }
     frame
 }
@@ -578,8 +578,8 @@ pub fn error_frame(layout: &crate::ErrorLayout) -> tuinix::Frame {
     frame
 }
 
-/// Writes `text` at `position`, stopping at column `right`, and returns the
-/// position just past what was written.
+/// Writes `text` at `position`, stopping at column `right`, in `style`, and
+/// returns the position just past what was written.
 ///
 /// Each character's width is measured with `unicode-width`, the same UAX #11
 /// table `termnix` lays its grid out with, so a title and the content under it
@@ -592,6 +592,7 @@ fn push_str(
     mut position: tuinix::Position,
     right: usize,
     text: &str,
+    style: tuinix::Style,
 ) -> tuinix::Position {
     use unicode_width::UnicodeWidthChar;
     for ch in text.chars() {
@@ -601,7 +602,7 @@ fn push_str(
         if width == 0 || position.col + width > right {
             break;
         }
-        let Some(cell) = tuinix::Char::new(ch, width, tuinix::Style::RESET) else {
+        let Some(cell) = tuinix::Char::new(ch, width, style) else {
             continue;
         };
         position = frame.put_char(position, cell);

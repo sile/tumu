@@ -100,7 +100,7 @@ the stack's axis, reading from the corner outwards.
 
 Vertically stacked, the border is the sheet's **bottom edge** -- a corner, the
 command label (focused sheet only), the title the child last set, then rule to
-the edge:
+the edge. The focused sheet's border is drawn bold, the others plain:
 
 ```
 focused:  └ [C-q ...] TITLE ───────
@@ -123,8 +123,10 @@ The axis is a setting (`prefix r`, or `--orientation` at startup), so the border
 follows it: flipping the axis moves the line from a sheet's bottom edge to its
 top edge and back. A device rotation does **not** flip it -- a resize re-lays
 the sheets out along the axis they already have, so the arrangement only changes
-when it is asked to. The label `[C-q ...]` is drawn only on the focused sheet, so
-which sheet the keyboard is aimed at is visible in the frame alone.
+when it is asked to. The label `[C-q ...]` is drawn only on the focused sheet, and the focused
+sheet's whole border row -- corner, label, title, rule -- is **bold** while
+every other sheet's is plain, so which sheet the keyboard is aimed at is
+visible in the frame alone without reading the label.
 
 A sheet's content is the region above its bottom border (or below its header,
 horizontally): the border line is the sheet's own, not the child's, so the

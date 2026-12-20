@@ -193,6 +193,136 @@ fn a_narrow_sheet_does_not_leak_its_border_onto_its_neighbour() {
     );
 }
 
+/// Returns the styles of the non-blank cells of one row of a frame.
+fn row_styles(frame: &tuinix::Frame, row: usize) -> Vec<tuinix::Style> {
+    frame
+        .chars()
+        .filter(|(position, ch)| position.row == row && !ch.is_blank())
+        .map(|(_, ch)| ch.style())
+        .collect()
+}
+
+#[test]
+fn the_focused_sheets_whole_border_row_is_bold() {
+    // Two sheets stacked vertically, each with a title: the focused one's
+    // bottom border is a row of its own, the one below it is the other's.
+    let mut state = started(24, 40, VERTICAL);
+    state.stack.push_top();
+    for index in 0..2 {
+        state.update(tumu::Event::TitleChanged {
+            index,
+            title: format!("title-{index}"),
+        });
+    }
+
+    let frame = tumu::frame(&state, &no_grids());
+
+    // Sheet 0 is focused: its border is the bottom row. The label, title and
+    // rule all come out bold -- the corner included, and every cell read back.
+    let bold = row_styles(&frame, 23);
+    assert!(!bold.is_empty(), "the focused border has cells");
+    assert!(
+        bold.iter().all(|style| style.bold),
+        "every cell of the focused border is bold: {bold:?}"
+    );
+    // The weight is only the weight: no color is chosen by the border.
+    assert!(
+        bold.iter()
+            .all(|style| style.fg_color.is_none() && style.bg_color.is_none()),
+        "the focused border keeps the terminal's colors: {bold:?}"
+    );
+    // The content above the border is not restyled with it.
+    for (position, ch) in frame.chars() {
+        if position.row < 23 && !ch.is_blank() {
+            assert!(
+                !ch.style().bold,
+                "content at {position:?} is not bold: {:?}",
+                ch.style()
+            );
+        }
+    }
+}
+
+#[test]
+fn an_unfocused_borders_cells_stay_in_the_plain_style() {
+    // The lower sheet's border is row 0; focus is on the top sheet.
+    let mut state = started(24, 40, VERTICAL);
+    state.stack.push_top();
+    let second = state.stack.sheets()[1].0;
+    state.focused = Some(second);
+
+    let frame = tumu::frame(&state, &no_grids());
+
+    // Unfocused, the lower sheet's border is the plain `Style::RESET`, corner
+    // and rule alike.
+    for style in row_styles(&frame, 0) {
+        assert_eq!(
+            style,
+            tuinix::Style::RESET,
+            "an unfocused border stays plain"
+        );
+    }
+    // The focused sheet is the lower half (index 1), so its border is row 23
+    // and it is bold even though it is not the top sheet.
+    assert!(
+        row_styles(&frame, 23).iter().all(|style| style.bold),
+        "the focused border is bold even when it is not the top sheet"
+    );
+}
+
+#[test]
+fn a_horizontal_focused_header_is_bold_and_its_neighbour_is_not() {
+    // Side by side: sheet 0 owns columns 0..40, sheet 1 (focused) 40..80. Each
+    // border is row 0 over its own columns.
+    let mut state = started(24, 80, HORIZONTAL);
+    state.stack.push_top();
+
+    let frame = tumu::frame(&state, &no_grids());
+
+    let focused: Vec<_> = frame
+        .chars()
+        .filter(|(position, ch)| position.row == 0 && position.col >= 40 && !ch.is_blank())
+        .map(|(_, ch)| ch.style())
+        .collect();
+    assert!(!focused.is_empty(), "the focused header has cells");
+    assert!(
+        focused.iter().all(|style| style.bold),
+        "the focused header row is bold: {focused:?}"
+    );
+    let neighbour: Vec<_> = frame
+        .chars()
+        .filter(|(position, ch)| position.row == 0 && position.col < 40 && !ch.is_blank())
+        .map(|(_, ch)| ch.style())
+        .collect();
+    assert!(!neighbour.is_empty(), "the unfocused header has cells");
+    assert!(
+        neighbour.iter().all(|style| !style.bold),
+        "the unfocused header row is not bold: {neighbour:?}"
+    );
+}
+
+#[test]
+fn a_full_screen_sheet_has_no_bold_border() {
+    // `prefix z` takes the focused sheet full screen: it draws no border, so
+    // there is no bold row for it to show.
+    let mut state = started(24, 40, VERTICAL);
+    state.update(tumu::Event::Key(tumu::prefix_key(
+        tumu::DEFAULT_PREFIX_CHAR,
+    )));
+    state.update(tumu::Event::Key(tuinix::KeyInput {
+        code: tuinix::KeyCode::Char('z'),
+        ctrl: false,
+        alt: false,
+    }));
+    assert!(state.full_screen, "the sheet is full screen");
+
+    let frame = tumu::frame(&state, &no_grids());
+    assert!(
+        frame.chars().all(|(_, ch)| !ch.style().bold),
+        "a full-screen sheet has no border row to bold"
+    );
+}
+
 #[test]
 fn a_horizontal_sheets_contents_start_below_the_header() {
     use termnix::{Cell, Style};
