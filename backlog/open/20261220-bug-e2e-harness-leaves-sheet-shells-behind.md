@@ -101,3 +101,28 @@ When fixing it, check whether `tumu` itself should also tell its child
 sessions to stop when it exits; `src/` has no `terminate` or signal handling
 for child sessions at all today, and that is a separate question from the
 harness.
+
+A second round of probes narrowed it to the harness's `Drop`:
+
+- Dropping the harness with a chatty sheet shell (`while true; do echo
+  SHELL-STILL-HERE; sleep 0.1; done`) and an editor sheet open left that shell
+  orphaned to PID 1 every time. The `Drop` called `session.close()` and then
+  returned; the kill only happened in `termnix::Session::drop`, after the test
+  had already finished, and it reached `tumu`'s process group but not the sheet
+  shell, which is a separate process group (`setsid` per session) that had
+  already been re-parented when `tumu` was killed. Adding `force_terminate` and
+  `try_wait` in the harness's `Drop` did not help: `tumu` is still alive at
+  that point, so `try_wait` sees `Ok(None)` and the drop's own kill still runs
+  after the harness is gone. What did stop the leak was `tumu` itself killing
+  the sheets' process groups when it leaves (checked in the `close_session` and
+  `run` exits), which also explains why the leak was shown by the tests whose
+  shell keeps running after their `tumu` was stopped rather than by the
+  `exec sleep 30` ones, which exit when the terminal goes away.
+
+What was tried and reverted: `force_terminate()` + `try_wait()` in
+`TumuHarness::drop` (no effect: `tumu` is still alive, `try_wait` sees
+`Ok(None)`), `force_terminate()` in `src/app.rs`'s `close_session` and at the
+end of `run` (no effect either: the harness's own `Drop` kills `tumu` before
+the sheets are reaped), an e2e helper that listed the sheet shells, and a
+probe test. Nothing of that is in the tree; the item is back to open with the
+findings recorded.
