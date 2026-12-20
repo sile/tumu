@@ -21,8 +21,8 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Drives one `tumu` child process behind a PTY.
 ///
-/// The harness owns the [`termnix::Session`]; dropping it closes the session
-/// and reaps the child.
+/// The harness owns the [`termnix::Session`]; dropping it stops the processes
+/// its sheets run and closes the session.
 pub struct TumuHarness {
     session: termnix::Session,
     rows: u16,
@@ -225,6 +225,40 @@ impl TumuHarness {
         self.send_key(termnix::KeyEvent::new(termnix::KeyCode::Char(ch)));
     }
 
+    /// Pids of the live processes whose parent is `parent`.
+    ///
+    /// Read from `ps`, since `/proc/<pid>/task/*/children` is not available
+    /// on every platform the tests run on. A line that does not parse (a
+    /// header, a vanished pid) is skipped.
+    pub fn children_of(parent: u32) -> Vec<u32> {
+        let Ok(output) = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output() else {
+            return Vec::new();
+        };
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let pid = fields.next()?.parse().ok()?;
+                let ppid: u32 = fields.next()?.parse().ok()?;
+                (ppid == parent).then_some(pid)
+            })
+            .collect()
+    }
+
+    /// Sends `SIGKILL` to the process group led by `pid`.
+    ///
+    /// SAFETY: `kill` is given a negative pid, a process group id captured
+    /// from the harness's own descendant, and an invalid group is an error.
+    #[expect(
+        unsafe_code,
+        reason = "the e2e harness kills the sheet processes it started"
+    )]
+    pub fn kill_group(pid: u32) {
+        unsafe {
+            libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+        }
+    }
+
     /// Reads the visible grid back as one trimmed string per row.
     pub fn screen_rows(&self) -> Vec<String> {
         let state = self.session.terminal_state();
@@ -420,6 +454,17 @@ impl TumuHarness {
 
 impl Drop for TumuHarness {
     fn drop(&mut self) {
+        // A sheet's child leads a session of its own (`termnix` starts it
+        // with `setsid`), so it is not in `tumu`'s process group and the kill
+        // `Session`'s own `Drop` sends to that group never reaches it. Once
+        // `tumu` is gone the sheet's child is re-parented to PID 1 and the
+        // harness has no handle on it left. So the children `tumu` still has
+        // are looked up first, while it is alive, and killed by group.
+        if let Some(pid) = self.session.child_pid() {
+            for child in Self::children_of(pid) {
+                Self::kill_group(child);
+            }
+        }
         self.session.close();
     }
 }
