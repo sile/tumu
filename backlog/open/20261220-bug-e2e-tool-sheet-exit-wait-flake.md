@@ -88,3 +88,19 @@ that through `App::reap_sessions` (`src/app.rs`), which reaps a session with
   next step is to read how termnix's `Pty::Live` `try_wait` is called from the
   `Eof` phase and to probe whether `try_wait` is called at all in the failing
   run.
+- Read while following up: `App::reap_sessions` calls `try_wait()` on every
+  session, every round (from `drain_sessions` before `poll_once`), and for a
+  `Pty::Live` session termnix hands that to `PtyProcess::try_wait()` and then
+  `std::process::Child::try_wait()`. The `Eof` phase does not skip any of it
+  (`try_wait` only branches on `Live` vs `Closing`). `interests()` is empty in
+  `Eof` because decoding has stopped, not because the child is unreaped, so a
+  session whose child is a zombie yet `Child::try_wait()` answers `None` is
+  the one thing that fits the probe; check whether the child pid termnix sees
+  is the zombie's pid and whether `Child::try_wait` is in fact being called
+  for that id (the `reap_sessions` side of `App` only runs for sessions in
+  `self.sessions`).
+- The local `../termnix` checkout has the same `try_wait` path. Next probe:
+  log from `App::reap_sessions` for the tool session id (called count and
+  `try_wait()` result) and the child's `/proc/<pid>/stat` state on each round,
+  so we see whether `Child::try_wait` is called but answers `None` for a
+  zombie, or is not called for that session at all.
