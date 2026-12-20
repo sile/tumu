@@ -1,13 +1,17 @@
-# RFC: Reuse an existing tool sheet instead of opening another
+# RFC: Replace an existing tool sheet instead of opening another
 
 ## Summary
 
-`prefix d` and `prefix s` open a tool sheet only when the stack has none of
-that tool; when one is already open, the chord moves the focus to it -- to the
-one nearest the top, if there are several -- instead of pushing a copy on top.
-Every other kind of sheet is still added every time: a second shell, a second
-editor, or a diff kept beside a grep is what `prefix c`, `prefix l`, and the
-other tool's chord are for.
+`prefix d` and `prefix s`, pressed when a sheet of that tool is already in
+the stack, close that sheet and open a new one of the same tool in its place:
+the old sheet is removed and the new one is pushed on top, spawned in the
+directory the focused sheet is in, and focused. The removal and the add are
+one change to the stack, so the frame goes from the old sheet to the new one
+in a single repaint -- the rows the other sheets had before come back and the
+new sheet takes its rows on top in the same frame. Every other kind of sheet
+is still added every time: a second shell, a second editor, or a diff kept
+beside a grep is what `prefix c`, `prefix l`, and the other tool's chord are
+for.
 
 ## Motivation
 
@@ -21,8 +25,16 @@ turn costs a new sheet plus the rows the sheets below give up.
 Working in two repositories in one run goes like this: `prefix d` in the first
 one, change repository in the shell, `prefix d` again, and from then on the
 older sheet is dead weight on the stack. What is wanted is a single diff sheet
-that serves each repository in turn, reached by the chord rather than opened
-again. The same goes for the grep sheet across a change of directory.
+that serves each repository in turn: the chord in the second repository shows
+the second repository's diff, on top of the stack, instead of leaving a copy
+of the first one behind.
+
+Just moving the focus to the old sheet is not enough: the tool was started in
+the first repository and read it at its start, so it still shows the first
+repository's diff, and `mamediff` has no prompt to be pointed at another
+directory -- it reads the repository it is started in. A tool sheet reused by
+focusing it would therefore have to be killed and restarted anyway, and the
+chord can do that directly: close the old sheet and start a new one.
 
 A tool sheet is almost never wanted twice at the same time: a diff is read one
 repository at a time, and if two are genuinely wanted side by side, a shell
@@ -35,7 +47,9 @@ The rule lives in the core, in the handler the three chords that open a sheet
 share (`src/state.rs` `handle_new_sheet`). Before the push, a `Program` that is
 a tool -- [`Program::Diff`](crate::Program::Diff) or
 [`Program::Grep`](crate::Program::Grep) -- asks the stack for an existing sheet
-hosting that tool:
+hosting that tool. The directory the focused sheet is in is the one a new
+sheet starts in: `cwd_from` in the handler, the focused sheet's session, which
+the edge reads out of the running child (`sheet_cwd`).
 
 - `Sheet` keeps the [`Program`](crate::Program) it was opened with, in a new
   field set when the sheet is pushed (`Stack::push_top_program`, a sibling of
@@ -43,44 +57,67 @@ hosting that tool:
   opened the sheet for -- and it is fixed for the life of the sheet, as the
   role is. A session that happens to run `mamediff` from a shell is a `Shell`
   sheet and is not a candidate.
-- When a match exists, the handler sets `focused` to its sheet id and returns
-  no actions: no sheet is pushed, no session is spawned, nothing is resized.
-  The focus now names a sheet that is not the top, which the stack already
-  allows -- a click and `prefix n` step the focus the same way -- and the edge
-  repaints because the frame changed, the label following the focus.
+- When a match exists, the handler removes it and pushes a new sheet in one
+  step -- there is never a moment where the stack holds neither or both, which
+  is what keeps the user from seeing the stack re-lay-out twice. The new sheet
+  is pushed on top, as any new sheet is, and focused; the matched sheet's
+  place in the stack is not kept. The removed sheet's session is named before
+  the removal, as in `handle_close_sheet`, and the actions are returned in
+  this order:
+  1. `CloseSession` for the removed sheet's session, when it has one -- the old
+     child is ended and its sheet is already gone from the stack, so the edge
+     closes the session before the new child is spawned and the two never
+     paint into the same frame;
+  2. `SpawnSession` for the new sheet -- the same action as for a sheet with
+     no match, with `cwd_from` naming the directory the focused sheet is in;
+  3. the resize actions for the new layout, exactly as the other two paths
+     return.
+  The actions are carried out in this order in the edge's dispatch, and the
+  frame is painted after the whole batch, so one press of the chord is one
+  repaint: the old sheet and its session are gone, the new sheet is on top and
+  focused, and the other sheets are back to their old rows.
 - When several match (a stack that already held two from before, since the
-  rule is what stops new ones being added), the one nearest the top is
-  focused: the newest is the one most likely to still be on screen. The rule
+  rule is what stops new ones being added), the one nearest the top is the one
+  removed: the newest is the one most likely to still be on screen. The rule
   does not close or merge the extra sheets; they are closed by hand.
-- The chord does not change the reused tool's state. It is not restarted and
-  not told anything: it keeps its buffer, its scroll position, and whatever
-  prompt it has. Looking at the repository the focus is now in is the tool's
-  own business (a refresh key in `mamediff`, if it needs one), which is the
-  same as for a tool sheet that is merely scrolled back to.
 - A tool sheet that exits closes through the ordinary session-exit path, and
   from then on the chord opens a new one again; there is no "closed" state to
   remember because the sheet is simply no longer in the stack.
-
-`Program::Grep` follows the same rule, since it is the same kind of sheet and
-the code path is already one handler; the rule could be dropped for it by
-matching on `Program::Grep` alone, but there is no reason for the two chords
-to disagree about what they are for.
+- `Program::Grep` follows the same rule, since it is the same kind of sheet and
+  the code path is already one handler; the rule could be dropped for it by
+  matching on `Program::Grep` alone, but there is no reason for the two chords
+  to disagree about what they are for.
 
 ## Alternatives
 
+Focus the existing tool sheet and tell it nothing -- what the first shape of
+this RFC said: the chord then does less than the user asked, because the sheet
+still shows the repository the tool was started in. A diff browser that re-read
+its repository whenever it is focused would close the gap, but the tool would
+have to poll for that and the chord would depend on the tool doing it.
+
+Point a running tool at another directory through its own prompt, and restart
+it in place only when it has none: `mamediff` at the version read here has no
+directory prompt -- its `Action` enum has none, and it reads the diff of the
+directory it was started in -- and `mamegrep` is assumed to be the same kind
+of tool. Against a tool with no prompt this is a restart after all, and
+sending keys to a tool whose prompt keys tumu does not know would type the
+path into whatever the tool does have; the close-and-spawn does what the
+restart does without either risk. If a tool gains a prompt later, it can be
+weighed again in an RFC of its own.
+
+Close the focused sheet and open the other repository's diff in its place,
+keeping its order in the stack: that is the same close-and-spawn, but it
+re-lays-out the sheets above and below differently from the new sheet on top
+-- the new tool sheet is a new sheet and goes where every new sheet goes.
+
 Always push a new tool sheet, as today, and make the tool sheets easier to
-tell apart instead -- a title set from the directory the tool was started in,
+ tell apart instead -- a title set from the directory the tool was started in,
 so the border row names the repository: that fixes the lookalikes but not the
 rest -- every turn still adds a sheet and shrinks the ones below, and closing
 the old sheet is still the user's chore after switching repository. Nor does
 it give the chord anything to do when the sheet that is wanted is already
 there.
-
-Replace the focused tool sheet with a new one in the same place -- close it
-and open the other repository's diff in its region, keeping its order in the
-stack: that loses the first tool's state on every switch, which is what makes
-switching back cheap, and a chord that silently kills a child is not one a user
-presses without thinking. Moving the focus to the existing sheet keeps both.
 
 Put the rule in the edge, which owns `$TUMU_MAMEDIFF` and so could look at the
 process list to see whether a `mamediff` is already running: the process name
@@ -96,20 +133,29 @@ ordinary sheet covers it.
 
 ## Open questions
 
-- Should the reused sheet move to the top? The expected answer: no -- the
-  focus moves to wherever the sheet is, and `prefix t` is there for a user who
-  wants it under the keyboard at the top. Moving it would re-lay-out every
-  sheet for a chord that is supposed to change only the focus.
-- Should the chord start the reused tool in the focused sheet's directory? The
-  expected answer: no. A running tool is not restarted; where it looks is
-  changed inside it or by starting a fresh one from an ordinary shell.
+- Should the new sheet go on top? The expected answer: yes -- it is a new
+  sheet and goes where every new sheet goes, which is also where the user was
+  already pressing a chord that opens a sheet on top. The old sheet is removed
+  wherever it was, so the stack loses a sheet and gains one on top rather than
+  keeping the old place.
+- Should the removal and the spawn be one step? The expected answer: yes --
+  the core removes and pushes in one handler, the edge gets `CloseSession`
+  before `SpawnSession` in one action list, and the repaint happens after the
+  batch. A frame showing the old sheet closed and nothing in its place, with
+  the other sheets grown and then shrunk again, is the flicker this avoids.
+  What the frame can still show is the new sheet empty for the first paint
+  before its child draws, as any newly spawned sheet does; the old sheet is
+  gone by then, not sitting beside it.
 - What if the focused sheet is already the tool sheet of the chord? The
-  expected answer: nothing happens, other than the menu closing. Re-focusing
-  the sheet that already has the focus is a no-op the state can return no
-  actions for.
-- What if the reused tool sheet has no session yet (its spawn is still in
-  flight)? The expected answer: it is still focused, by index, the same way a
-  click can focus a sheet whose session is still being attached.
+  expected answer: the same thing happens -- it is closed and a new one of the
+  same tool is pushed on top and spawned in the focused sheet's directory,
+  which is the old sheet's own directory if it was started there. No special
+  case: the chord is "a tool sheet here", and the focused one may have been
+  started in another repository.
+- What if the tool sheet has no session yet (its spawn is still in flight)?
+  The expected answer: it is removed like any other match and has no
+  `CloseSession` to name; there is no session to close, and the sheet that was
+  pushed for it goes with the new one taking its place.
 
 ## Outcome
 
@@ -147,4 +193,3 @@ acts on it.
 
 Delete this comment in the same edit that writes the section, and commit both
 together with the move. -->
-
