@@ -151,3 +151,23 @@ that through `App::reap_sessions` (`src/app.rs`), which reaps a session with
   running at all for that session. The next probe has to log every
   `reap_sessions` call for the tool session on a failing run, not just the
   state transitions, to tell the two apart.
+- How the session gets stuck for the full ten seconds, read from the poll
+  loop: `Session::interests()` is empty once the session is in `Eof` (no
+  readable interest, nothing queued to write), so `App::poll_once` leaves the
+  session's fd out of the `poll` set and waits with an infinite timeout. The
+  session then has nothing to wake the loop, and `reap_sessions` is only
+  called from `drain_sessions`, which runs before `poll_once` in every round.
+  A round that sees `Eof` with `try_wait` `None` reaps nothing (it does not
+  run `try_wait` again in the same round), and `poll_once` blocks with no fd
+  for the session; the next `try_wait` only happens when something else wakes
+  the loop. In an e2e test the other sessions and the harness's own output
+  usually wake it, which is why the failure is rare, and when nothing does
+  the sheet stays until the test's `WAIT_TIMEOUT`.
+- So the fix candidates are on the `tumu` side, not `termnix`: either call
+  `reap_sessions` (a `try_wait` round) after `poll_once` returns as well as
+  before it, or cap the `poll` timeout while any session is in `Eof` so the
+  loop comes back to `reap_sessions` on its own. `termnix`'s `interests()`
+  dropping the fd at `Eof` is its stated contract; the library has no
+  child-exit notification, and the EIO-then-`try_wait` window is ordinary
+  PTY behaviour, so there is no termnix bug to report. The e2e wait itself
+  (matching the shell's label on row 39) can be tightened separately.
