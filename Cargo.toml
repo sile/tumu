@@ -20,7 +20,7 @@ include = [
 [dependencies]
 libc = "0.2"
 noargs = "0.4"
-termnix = "0.5.3"
+termnix = "0.5.4"
 tuinix = "0.7"
 unicode-width = "0.2"
 

@@ -56,14 +56,16 @@ use std::process::Command;
 /// is treated as the Escape key.
 const ESCAPE_TIMEOUT_MS: libc::c_int = 50;
 
-/// How long `poll` may block while a session is in `Eof`.
+/// How long `poll` may block while a session may exit without an exit fd.
 ///
-/// A session in `Eof` has no fd left in the poll set (termnix's `interests()`
-/// is empty once reading has stopped), so the loop would otherwise block until
-/// something else wakes it and `reap_sessions` would not run again. A short
-/// bound brings the loop back to `reap_sessions`, which is what observes the
-/// child's exit and closes the sheet.
-const EOF_REAP_TIMEOUT_MS: libc::c_int = 10;
+/// `interests()` is about the PTY only, so a session whose child has not been
+/// reaped can drop out of the poll set while it is still running: one that is
+/// closed, or one that has reached `Eof` without a `pidfd`. Where
+/// [`Session::exit_source()`] offers a fd the poll wakes on the exit itself;
+/// where it does not (no `pidfd`, or the session is `Closing`), this bound
+/// brings the loop back to `reap_sessions`, which is what observes the exit
+/// and closes the sheet.
+const EXIT_POLL_TIMEOUT_MS: libc::c_int = 10;
 
 /// Identifies one entry in the poll set, so a readiness result can be mapped
 /// back to what became ready.
@@ -75,6 +77,8 @@ enum Interest {
     Resize,
     /// The PTY of the session with this id is readable or writable.
     Session(tumu::TermnixSessionId),
+    /// The child of the session with this id has exited.
+    SessionExit(tumu::TermnixSessionId),
 }
 
 /// A program and its fixed arguments, rebuilt per spawn.
@@ -576,46 +580,58 @@ impl App {
     ///
     /// The poll set is rebuilt from live interests each round: a session that
     /// has queued output asks for `POLLOUT`, and one that is spent asks for
-    /// nothing at all. A lone `ESC` shortens the wait to [`ESCAPE_TIMEOUT_MS`]
-    /// so Escape is not held until the next key.
+    /// nothing at all. A session whose child has not been reaped also offers
+    /// its exit fd ([`Session::exit_source`]), and the wait wakes on the exit
+    /// itself rather than on a clock. A lone `ESC` shortens the wait to
+    /// [`ESCAPE_TIMEOUT_MS`] so Escape is not held until the next key.
     fn poll_once(&mut self) -> std::io::Result<()> {
         let mut fds = vec![self.input_poll_fd(), self.resize_poll_fd()];
         let mut interests = vec![Interest::Input, Interest::Resize];
-        let mut awaiting_reap = false;
+        let mut awaiting_exit = false;
         let ids: Vec<tumu::TermnixSessionId> = self.sessions.keys().copied().collect();
         for id in ids {
             let Some(session) = self.sessions.get(&id) else {
                 continue;
             };
-            if session.status() == termnix::SessionStatus::Eof {
-                awaiting_reap = true;
+            let exit = session.exit_source();
+            // The child is gone and nothing has reaped it yet. Where a `pidfd`
+            // exists the wait wakes on the exit; without one the timeout has to
+            // bring the loop back to `reap_sessions`.
+            if exit.is_none() && session.status() != termnix::SessionStatus::Reaped {
+                awaiting_exit = true;
             }
-            let Some(fd) = session.fd() else {
-                continue;
-            };
-            let wanted = session.interests();
-            let mut events = 0;
-            if wanted.readable {
-                events |= libc::POLLIN;
+            if let Some(fd) = session.fd() {
+                let wanted = session.interests();
+                let mut events = 0;
+                if wanted.readable {
+                    events |= libc::POLLIN;
+                }
+                if wanted.writable {
+                    events |= libc::POLLOUT;
+                }
+                if events != 0 {
+                    fds.push(libc::pollfd {
+                        fd,
+                        events,
+                        revents: 0,
+                    });
+                    interests.push(Interest::Session(id));
+                }
             }
-            if wanted.writable {
-                events |= libc::POLLOUT;
+            if let Some(exit) = exit {
+                fds.push(libc::pollfd {
+                    fd: exit,
+                    events: libc::POLLIN,
+                    revents: 0,
+                });
+                interests.push(Interest::SessionExit(id));
             }
-            if events == 0 {
-                continue;
-            }
-            fds.push(libc::pollfd {
-                fd,
-                events,
-                revents: 0,
-            });
-            interests.push(Interest::Session(id));
         }
 
         let timeout = if self.decoder.has_uncommitted_escape() {
             ESCAPE_TIMEOUT_MS
-        } else if awaiting_reap {
-            EOF_REAP_TIMEOUT_MS
+        } else if awaiting_exit {
+            EXIT_POLL_TIMEOUT_MS
         } else {
             -1
         };
@@ -662,6 +678,11 @@ impl App {
                 // changes what a sheet shows. Nothing is read here, so the
                 // readiness edge is left for that pump to consume.
                 Some(Interest::Session(_)) => {}
+                // The exit fd is readable once the child has exited; like a
+                // ready session, the readiness edge is left for the next
+                // round, where `reap_sessions` observes the exit with
+                // `try_wait` and drops the session.
+                Some(Interest::SessionExit(_)) => {}
                 None => {}
             }
         }
