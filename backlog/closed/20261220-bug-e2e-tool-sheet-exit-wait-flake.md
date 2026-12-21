@@ -171,3 +171,13 @@ that through `App::reap_sessions` (`src/app.rs`), which reaps a session with
   child-exit notification, and the EIO-then-`try_wait` window is ordinary
   PTY behaviour, so there is no termnix bug to report. The e2e wait itself
   (matching the shell's label on row 39) can be tightened separately.
+
+## Outcome
+
+Fixed on the `tumu` side: `App::poll_once` (`src/app.rs`) caps the poll timeout
+at `EOF_REAP_TIMEOUT_MS` (10 ms) while any session is in
+`SessionStatus::Eof`, so the loop comes back to `reap_sessions` on its own and
+reaps the child instead of blocking forever with no fd for that session.
+Fixed in https://github.com/sile/tumu/pull/7 (commit `54796d8`, merge
+`9931fd3`). `termnix` is unchanged. The e2e wait (matching the shell's label on
+row 39) was left as it was.
