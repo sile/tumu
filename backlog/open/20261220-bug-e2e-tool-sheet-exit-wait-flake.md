@@ -104,3 +104,23 @@ that through `App::reap_sessions` (`src/app.rs`), which reaps a session with
   `try_wait()` result) and the child's `/proc/<pid>/stat` state on each round,
   so we see whether `Child::try_wait` is called but answers `None` for a
   zombie, or is not called for that session at all.
+- Probe result (temporary logging in `src/app.rs`, reverted afterwards; a
+  `TUMU_FLK_PROBE` env marker was no help because the harness removes every
+  `TUMU_*` variable, so the probe wrote to a scratchpad file under a flag
+  file): the failure is rare enough (2 of 20 runs) that logging every
+  `reap_sessions` call was too noisy to line up, but the `Eof` lines were
+  the ones that stood out. On a failing run the tool session is seen once
+  with `status=Eof`, `interests` empty both ways, `result=Ok(None)`, and the
+  child's `/proc/<pid>/stat` state is `R` (not `Z`, and the pid is the tool's
+  own shell child); on every other run the tool session goes `Live` ->
+  `Ok(Some(ExitStatus(0)))` with no `Eof` line at all. So the session reaches
+  `Phase::Eof` (read side saw EOF, which means the PTY's last slave fd
+  closed) *while the child is still alive*; the child is then killed later
+  (the harness's teardown or `Session::drop` and `wait_and_reap`), and the
+  sheet was never closed because no `try_wait` after that ever came back.
+  Why the slave is closed before the child is gone (the tool's shell
+  `sleep 1` still running, supposedly holding the slave) is the remaining
+  question; the child state `R` and the pid being the shell make this look
+  like the PTY slave being closed by something other than the child exiting
+  -- check how `termnix` spawns the shell and what the tool's shell does
+  with its stdio (`sleep 1` in the recipe).
