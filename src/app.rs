@@ -56,6 +56,15 @@ use std::process::Command;
 /// is treated as the Escape key.
 const ESCAPE_TIMEOUT_MS: libc::c_int = 50;
 
+/// How long `poll` may block while a session is in `Eof`.
+///
+/// A session in `Eof` has no fd left in the poll set (termnix's `interests()`
+/// is empty once reading has stopped), so the loop would otherwise block until
+/// something else wakes it and `reap_sessions` would not run again. A short
+/// bound brings the loop back to `reap_sessions`, which is what observes the
+/// child's exit and closes the sheet.
+const EOF_REAP_TIMEOUT_MS: libc::c_int = 10;
+
 /// Identifies one entry in the poll set, so a readiness result can be mapped
 /// back to what became ready.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -572,11 +581,15 @@ impl App {
     fn poll_once(&mut self) -> std::io::Result<()> {
         let mut fds = vec![self.input_poll_fd(), self.resize_poll_fd()];
         let mut interests = vec![Interest::Input, Interest::Resize];
+        let mut awaiting_reap = false;
         let ids: Vec<tumu::TermnixSessionId> = self.sessions.keys().copied().collect();
         for id in ids {
             let Some(session) = self.sessions.get(&id) else {
                 continue;
             };
+            if session.status() == termnix::SessionStatus::Eof {
+                awaiting_reap = true;
+            }
             let Some(fd) = session.fd() else {
                 continue;
             };
@@ -601,6 +614,8 @@ impl App {
 
         let timeout = if self.decoder.has_uncommitted_escape() {
             ESCAPE_TIMEOUT_MS
+        } else if awaiting_reap {
+            EOF_REAP_TIMEOUT_MS
         } else {
             -1
         };
