@@ -124,3 +124,30 @@ that through `App::reap_sessions` (`src/app.rs`), which reaps a session with
   like the PTY slave being closed by something other than the child exiting
   -- check how `termnix` spawns the shell and what the tool's shell does
   with its stdio (`sleep 1` in the recipe).
+- Termnix-only probe (a small binary linked against `../termnix`'s rlib,
+  `sh -c "echo EXIT-TOOL-RUNNING; sleep 1"`, `pump_io` + `try_wait` every
+  1-5 ms for 4 s, a spin between polls to make the loop slow like a loaded
+  e2e run): reproduces the same state with no tumu involved -- about one
+  run in 50-200. On a hit: `Live/Ok(None)` while the child is `R`, then
+  `Eof/Ok(None)` for about 5 ms, then `Reaped/Ok(Some(0))`. So the window
+  is short (5 ms) and `tumu`'s `reap_sessions` simply did not poll inside
+  it; nothing in `tumu` misses the exit, it is the poll cadence that
+  matters. With the spin removed (5 ms sleep only) 120 runs were clean.
+- What happens at the trigger: an immediate `read` on the session's master
+  fd right after `status()==Eof` returns `EIO` (`raw=Some(5)`); the child's
+  `/proc/<pid>/stat` at that moment shows the reaped-to-be child as `Z`
+  (its own pid in field 4, parent = the probe's pid). So `read_phase`'s
+  `is_pty_gone` (EIO => `note_eof`) fires when the child is already a
+  zombie and the kernel reports the slave as gone; there is no slave held
+  by anything else. That is ordinary Unix PTY behaviour (slave closes when
+  the process group exits), not a termnix bug; what differs on the slow
+  run is only that the pump happens to run between the child's exit and
+  `try_wait` reaping it.
+- Open question this raises: in the failing e2e run the sheet stayed up
+  for the whole 10 s `WAIT_TIMEOUT` with the tool session in `Eof` and
+  `try_wait` `None` -- if the `Eof` window is only a few ms, how did that
+  run stay there? Either the tool child was not actually a zombie there
+  (a different failure mode from this one), or the pump/reap loop was not
+  running at all for that session. The next probe has to log every
+  `reap_sessions` call for the tool session on a failing run, not just the
+  state transitions, to tell the two apart.
