@@ -72,11 +72,10 @@ Only the `Ratio` the stack already carries decides the layout.
   shortcut sets the value outright, so there is nothing to remember and `--ratio
   3` then `prefix z` then `prefix w` lands on `1 : 1` whatever the startup was.
 
-- A shortcut on a sheet that is not at the top lifts it to the top first -- the
-  same lift `prefix t` does -- and then sets the ratio, which is what makes the
-  shortcut show the sheet in hand. The lift is the one side effect a shortcut
-  has beyond the odds (see Motivation: a sheet at the top is the one the odds
-  describe), and it is recorded here rather than hidden.
+- A shortcut only sets the ratio; it does not move the stack. Putting the
+  sheet in hand at the top stays `prefix t`'s job, so a shortcut pressed on a
+  sheet that is not at the top changes the odds of the stack as it is and
+  leaves the order to that key.
 
 - `sheet_is_bordered` is removed and every sheet draws its border row, the
   maximised one included (its one line is the title the user asked to keep).
@@ -124,9 +123,8 @@ border row there is nothing to read their titles from.
   kept small because every shortcut is one more key to choose between.
 
 - Does a shortcut on a sheet that is not at the top lift it to the top first,
-  or only set the odds in place? Expected: lift, so the sheet in hand is the
-  one shown; the lift is not undone by pressing another shortcut, because the
-  stack order is the user's to change.
+  or only set the odds in place? Settled: only set the odds in place; lifting
+  is `prefix t`'s job.
 
 - What does `prefix +` / `prefix -` do while maximised? Expected: `+` is a
   no-op (already at the ceiling); `-` leaves the ceiling and steps `num` down
