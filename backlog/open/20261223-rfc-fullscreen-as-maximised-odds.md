@@ -1,14 +1,14 @@
-# RFC: Make full screen the stack's odds at their widest
+# RFC: Drop full screen and give the odds a set of shortcuts
 
 ## Summary
 
-Replace the `full_screen` flag and its separate layout with the stack's
-existing `Ratio`: a sheet is shown full screen by maximising the ratio, and
-folded back by restoring the value it had before. Every sheet keeps a region
-and its border, so the hidden-sheet exception disappears from the region
-derivation, the renderer, and the click hit test. `prefix z` stays the
-command, and `prefix +` reaches the same ceiling step by step, so the
-shortcut and the odds are one knob.
+Remove full screen (`prefix z`, `State::full_screen`) and the separate layout it
+brings, and replace it with shortcuts that set the stack's `Ratio` to a fixed
+value. A sheet shown alone is the odds widest, and that is reached the same way
+as any other odds: through `Ratio`, not through a flag. The shortcuts are offered
+as several patterns -- the longest odds, the halving, and so on -- and each one
+is independent of the others and of the startup `--ratio`: no key has to
+remember what it was before, because a shortcut always names the value it sets.
 
 ## Motivation
 
@@ -31,7 +31,9 @@ and the title bar you would read to know what is underneath is gone with them.
 Achieving the same shape with the odds has none of that. A sheet at the
 ceiling takes the terminal minus the line every sheet below it keeps, the
 others keep their border lines -- enough to read their titles -- and nothing
-in the derivation knows what full screen is.
+in the derivation knows what full screen is. And a shortcut that names a
+ratio is the same kind of thing the `--ratio` flag and the `+`/`-` steps
+already are: a way of setting one value, not a mode the layout is in.
 
 ## Design
 
@@ -49,18 +51,32 @@ Only the `Ratio` the stack already carries decides the layout.
   `share_of` is not asked to compute it. `Ratio::default()` and the startup
   `--ratio` never start maximised.
 
-- `State` loses `full_screen` and gains one field, `ratio_before_maximised`
-  (`Option<Ratio>`), so that maximising and restoring are one toggle and its
-  inverse. `handle_toggle_full_screen` sets the maximum and remembers the
-  old ratio, or puts the remembered ratio back. `handle_session_exited` and
-  `handle_session_failed` stop touching it: the maximised ratio is a property
-  of the stack, not of one sheet, so a dying sheet changes nothing.
+- `State` loses `full_screen` and gains no replacement field: the ratio is the
+  only thing that says how the stack is split. `handle_session_exited` and
+  `handle_session_failed` stop touching it, and there is no
+  `ratio_before_maximised` to keep -- a shortcut sets a value, it does not
+  toggle one. A shortcut that wants to be undone is undone by pressing another
+  shortcut or by `prefix -`, not by pressing the same key again.
 
-- Which sheet is maximised: the one at the top. The ratio splits at each
-  step, so the top sheet is the one the ceiling describes; no index is
-  stored and nothing can go stale. `prefix z` on a sheet that is not at the
-  top lifts it to the top first -- the same lift `prefix t` does -- and then
-  maximises, which is what makes `prefix z` show the sheet in hand.
+- The shortcuts are a set of commands, not one toggle. Each sets the stack's
+  ratio to a fixed value, the way `--ratio N` does at startup:
+
+  - `prefix z` -- the widest: the maximised state. A sheet at the top takes the
+    terminal minus the lines the sheets below it keep.
+  - `prefix w` -- the halving, `1 : 1`, the default the README draws.
+  - the other steps already bound -- `prefix +` / `prefix -` -- stay as the
+    one-part steps, so a value between the shortcuts is still reachable.
+
+  The keys are mnemonics for the value (`z` for the last, `w` for the wide
+  default), not for a mode. They are independent of the startup `--ratio`: a
+  shortcut sets the value outright, so there is nothing to remember and `--ratio
+  3` then `prefix z` then `prefix w` lands on `1 : 1` whatever the startup was.
+
+- A shortcut on a sheet that is not at the top lifts it to the top first -- the
+  same lift `prefix t` does -- and then sets the ratio, which is what makes the
+  shortcut show the sheet in hand. The lift is the one side effect a shortcut
+  has beyond the odds (see Motivation: a sheet at the top is the one the odds
+  describe), and it is recorded here rather than hidden.
 
 - `sheet_is_bordered` is removed and every sheet draws its border row, the
   maximised one included (its one line is the title the user asked to keep).
@@ -68,6 +84,10 @@ Only the `Ratio` the stack already carries decides the layout.
   it; a maximised sheet is just a sheet whose region is tall. The mouse hit
   test and `sheet_at` keep using `state.regions()`, so a click on a border
   line still lands on the sheet whose line it is.
+
+- The maximised state is a property of the *stack*, not of a sheet, so a sheet
+  dying does not clear it: the sheet below takes the place and the odds still
+  say what they said. There is no flag to clear and no cleanup to forget.
 
 ## Alternatives
 
@@ -80,10 +100,17 @@ found the same way.
 store which sheet is full screen. Same shape as the flag with the index
 attached; still needs the empty regions and the border exceptions.
 
-**Make the odds the only knob and drop `prefix z`.** `prefix +` repeated to
-`MAX_NUM` achieves it. Rejected as the whole answer: reaching the ceiling
-would take four presses and the shortcut is what the user asked for; but the
-ceiling stays reachable by `prefix +` so the two controls agree.
+**One toggle, remembered.** Leave `prefix z` as a toggle and remember the
+ratio before it, so pressing it twice returns to where it started. Rejected
+because it makes the odds depend on a hidden memory: the same key means
+different things depending on what was pressed before, and the ratio is no
+longer just the value it was set to. A shortcut that names its value is
+simpler to explain and to test.
+
+**Make the odds the only knob and drop every shortcut.** `prefix +` repeated to
+`MAX_NUM` achieves the widest. Rejected as the whole answer: reaching the
+ceiling would take four presses and the shortcut is what the user asked for;
+but the ceiling stays reachable by `prefix +` so the two controls agree.
 
 **A border-less maximised sheet.** Full screen as today: no border. Rejected
 because the whole reason is to keep the other sheets readable; without the
@@ -91,19 +118,20 @@ border row there is nothing to read their titles from.
 
 ## Open questions
 
-- Does `prefix z` on a sheet that is not at the top lift it to the top first,
-  or only maximise it in place? Expected: lift, so the sheet in hand is the
-  one shown; a toggle back does not move it back (the stack order is the
-  user's to change).
+- Which shortcuts are worth binding? Expected: the widest (`prefix z`) and the
+  halving (`prefix w`) to start. A third -- `2 : 1`, the one `prefix +` reaches
+  from the default -- is the next candidate if two are not enough. The set is
+  kept small because every shortcut is one more key to choose between.
 
-- What is remembered across a toggle? Expected: the `num` the ratio had
-  before maximising, so `prefix z` twice returns to exactly the previous
-  odds.
+- Does a shortcut on a sheet that is not at the top lift it to the top first,
+  or only set the odds in place? Expected: lift, so the sheet in hand is the
+  one shown; the lift is not undone by pressing another shortcut, because the
+  stack order is the user's to change.
 
-- What do `prefix +` and `prefix -` do while maximised? Expected: `+` is a
+- What does `prefix +` / `prefix -` do while maximised? Expected: `+` is a
   no-op (already at the ceiling); `-` leaves the ceiling and steps `num` down
-  from `MAX_NUM`, which is `prefix z` back and then `prefix -`, so the user
-  can narrow from full screen without first folding it back.
+  from `MAX_NUM`, so the user can narrow from full screen without first
+  picking another shortcut.
 
 - Does the ratio survive a `RotateOrientation` while maximised? Expected:
   yes -- the ratio is about the axis, not the rows, so the maximised sheet
