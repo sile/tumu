@@ -166,6 +166,12 @@ impl Stack {
     /// two sheets are `1:1` and three are `1:1` then `1:1` of the rest --
     /// exactly the odds the README gives.
     ///
+    /// A [maximised](Ratio::is_maximised) ratio is the ceiling: a sheet takes
+    /// every cell the sheets below it do not need for their one border line
+    /// (`extent - below`), so the top sheet fills the terminal down to the
+    /// lines the rest keep. With one sheet the ceiling is the whole terminal,
+    /// like any ratio.
+    ///
     /// The axis is an argument rather than something read from `size`, because
     /// it is a setting: the same terminal can stack either way, and the size
     /// alone no longer decides.
@@ -204,7 +210,11 @@ impl Stack {
             // exist.
             let extent = geometry::region_extent(remaining, axis);
             let below = self.sheets.len() - index - 1;
-            let wanted = self.ratio.share_of(extent);
+            let wanted = if self.ratio.is_maximised() {
+                extent.saturating_sub(below)
+            } else {
+                self.ratio.share_of(extent)
+            };
             let share = wanted.clamp(1, extent.saturating_sub(below).max(1));
             let (lead, rest) = geometry::split_region(remaining, share, axis);
             regions.push(lead);

@@ -65,10 +65,10 @@ pub struct State {
 
     /// Whether the prefix menu is shown.
     ///
-    /// Like full screen, it is a *view*: it changes no sheet's region, no
+    /// It is a *view*: it changes no sheet's region, no
     /// session is resized, and the stack is untouched. It is painted over the
     /// composed screen, and its layout is a pure function of the size and the
-    /// bindings -- so, like full screen, nothing has to be put back on the way
+    /// bindings -- so nothing has to be put back on the way
     /// out.
     pub menu: bool,
 
@@ -134,16 +134,6 @@ pub struct State {
     /// mouse was tumu's, so no drag can be a continuation of it.
     pub held_button: Option<tuinix::MouseInputKind>,
 
-    /// Whether the focused sheet is shown full screen.
-    ///
-    /// Full screen is a *view*, not a rearrangement. It is a single flag rather
-    /// than a remembered region, so nothing has to be put back on the way out:
-    /// the other sheets were never moved and their regions are still a pure
-    /// function of the size, the order, and the ratio. It is deliberately not
-    /// transitive -- a resize keeps it, because the layout it hides is
-    /// re-derived either way.
-    pub full_screen: bool,
-
     /// Which sheet the commands act on.
     ///
     /// It is a [`SheetId`], not an index, so a sheet keeps its identity as the
@@ -170,7 +160,6 @@ impl State {
             error: None,
             mouse_wanted: false,
             held_button: None,
-            full_screen: false,
             focused: None,
             exit: false,
         }
@@ -418,7 +407,7 @@ impl State {
     /// keyboard's rule, and the only one that makes sense for a child, since the
     /// pointer it sees is its own and a sheet that is not focused has no child
     /// waiting to hear about one. A position outside the child's grid -- the
-    /// border row a full-screen sheet does not have, say -- has no coordinates in
+    /// border row the child does not own, say -- has no coordinates in
     /// a terminal mouse protocol, so the edge clips it into the grid rather than
     /// dropping it.
     ///
@@ -431,12 +420,8 @@ impl State {
     /// later drag to be a continuation of.
     ///
     /// The hit test for the focus path is done against
-    /// [`regions()`](State::regions) rather than the stack's own layout for one
-    /// reason -- that is the method where full screen enters the layout. A sheet
-    /// hidden behind a full-screen sheet has an empty region there, so a click on
-    /// the space it would have had lands on nothing instead of stealing focus out
-    /// from under the view. Reusing `Stack::hit_test` would test the unfolded
-    /// layout and do exactly that.
+    /// [`regions()`](State::regions), the same layout the renderer draws, so a
+    /// click agrees with what is on screen.
     fn handle_mouse(&mut self, mouse: tuinix::MouseInput) -> Vec<Action> {
         // The error window is modal for the pointer too: while it is up a click
         // dismisses it and goes no further, so it cannot also move the focus to a
@@ -509,8 +494,7 @@ impl State {
     /// Returns whether `position` is inside the focused sheet's region.
     ///
     /// The test is against [`regions()`](State::regions), the same layout the
-    /// hit test uses, so it agrees with what is on screen: a full-screen sheet's
-    /// region is the whole terminal there, and a hidden sheet's is empty. An
+    /// hit test uses, so it agrees with what is on screen. An
     /// empty stack has no region, so nothing lands on it.
     fn lands_on_focused_region(&self, position: tuinix::Position) -> bool {
         let Some(index) = self.focused_index() else {
@@ -697,7 +681,8 @@ impl State {
             Command::WidenSheet => self.handle_resize_split(1),
             Command::NarrowSheet => self.handle_resize_split(-1),
             Command::RotateOrientation => self.handle_rotate_orientation(),
-            Command::ToggleFullScreen => self.handle_toggle_full_screen(),
+            Command::MaximiseSheet => self.handle_set_ratio(crate::Ratio::maximised()),
+            Command::HalveSheet => self.handle_set_ratio(crate::Ratio::DEFAULT),
             Command::EditScrollback => self.handle_edit_scrollback(),
             Command::PasteClipboard => self.handle_paste_clipboard(),
             Command::OpenExtMenu => self.handle_open_ext_menu(),
@@ -995,7 +980,7 @@ impl State {
     /// together.
     ///
     /// Nothing in the state changes: pasting is not a view of tumu's own, so
-    /// the stack, the focus, and the full-screen flag are left as they were. An
+    /// the stack, the focus, and the odds are left as they were. An
     /// empty stack has nowhere to paste, so it is a no-op.
     fn handle_paste_clipboard(&mut self) -> Vec<Action> {
         let Some(index) = self.focused_index() else {
@@ -1040,15 +1025,21 @@ impl State {
         self.resize_actions()
     }
 
-    /// Flips full screen and resizes every sheet to match the new layout.
+    /// Sets the stack's odds to `ratio` and resizes every sheet to match.
     ///
-    /// Neither capture nor restore touches the stack: the focused sheet's
-    /// region becomes the whole terminal, the other sheets keep their places and
-    /// fold back in when the flag clears. The resize is what makes a full-screen
-    /// sheet's session take the terminal over, and what hands the rows back to
-    /// the hidden sheets on the way out.
-    fn handle_toggle_full_screen(&mut self) -> Vec<Action> {
-        self.full_screen = !self.full_screen;
+    /// This is what the odds shortcuts (`prefix z`, `prefix w`) run: each one
+    /// sets a fixed value outright, so nothing is remembered and pressing the
+    /// same key twice asks for the value it already holds. Setting the same
+    /// value again is a no-op -- nothing to resize -- the same as a step that
+    /// lands where it started.
+    ///
+    /// An empty stack has no split to set, so it is a no-op for the same
+    /// reason a step is.
+    fn handle_set_ratio(&mut self, ratio: crate::Ratio) -> Vec<Action> {
+        if self.stack.is_empty() || self.stack.ratio() == ratio {
+            return Vec::new();
+        }
+        self.stack.set_ratio(ratio);
         self.resize_actions()
     }
 
@@ -1077,38 +1068,20 @@ impl State {
         actions
     }
 
-    /// Returns the region of every visible sheet, in stack order.
+    /// Returns the region of every sheet, in stack order.
     ///
-    /// This is where full screen enters the layout: with it on, the focused
-    /// sheet takes the whole terminal and the others get no region at all,
-    /// which both stops the edge from drawing them and stops their sessions
-    /// being resized to a zero grid. The regions the other sheets would have had
-    /// are not lost --
-    /// they are the same pure function of the size, the order, the ratio, and
-    /// the orientation, so clearing the flag brings them straight back.
-    ///
-    /// The returned vector is always as long as the stack; a sheet the full
-    /// screen hides has an empty region at its index rather than no entry, so an
-    /// index still names the same sheet whether or not it is on show.
+    /// Every region is derived from the size, the order, the odds, and the
+    /// orientation -- there is no hidden sheet and no flag: a maximised ratio
+    /// simply gives the top sheet every cell the sheets below it do not need
+    /// for their lines, so every sheet keeps its region. The returned vector is
+    /// always as long as the stack.
     pub fn regions(&self) -> Vec<tuinix::Region> {
-        if !self.full_screen {
-            return self.stack.regions(self.size, self.orientation);
-        }
-        let focused = self.focused_index();
-        let full = crate::terminal_region(self.size);
-        let empty = tuinix::Region {
-            position: full.position,
-            size: tuinix::Size { rows: 0, cols: 0 },
-        };
-        (0..self.stack.len())
-            .map(|index| if Some(index) == focused { full } else { empty })
-            .collect()
+        self.stack.regions(self.size, self.orientation)
     }
 
     /// Returns the region of the sheet at `index`, in stack order.
     ///
-    /// Returns `None` when there is no such sheet. A sheet the full screen
-    /// hides has an empty region, so it is nothing to draw.
+    /// Returns `None` when there is no such sheet.
     pub fn region_of(&self, index: usize) -> Option<tuinix::Region> {
         self.regions().into_iter().nth(index)
     }
@@ -1116,22 +1089,15 @@ impl State {
     /// Returns the *content* region of the sheet at `index`: the part of its
     /// region the child's grid covers, border excluded.
     ///
-    /// A bordered sheet -- every sheet but the one shown full screen -- loses
-    /// one line to the border along the stack's axis, so the content is a
-    /// [`sheet_content_size`](crate::sheet_content_size) inside the region. The
-    /// full-screen sheet draws **no** border: it fills the whole region, so its
-    /// content is the region itself. That one exception is why this lives on the
-    /// state -- full screen is the state's fact, and the two sides that size a
-    /// child (this side and the edge's
-    /// spawn) have to agree with the renderer, which is the third reader.
+    /// Every sheet is bordered now -- the maximised one included -- so it loses
+    /// one line to the border along the stack's axis, and the content is a
+    /// [`sheet_content_size`](crate::sheet_content_size) at
+    /// [`sheet_content_origin`](crate::sheet_content_origin) inside the region.
+    /// There is no exception for a maximised sheet.
     ///
-    /// Returns `None` when there is no such sheet. A sheet the full screen
-    /// hides has an empty region, so an empty content region.
+    /// Returns `None` when there is no such sheet.
     pub fn content_region_of(&self, index: usize) -> Option<tuinix::Region> {
         let region = self.region_of(index)?;
-        if self.full_screen && Some(index) == self.focused_index() {
-            return Some(region);
-        }
         Some(tuinix::Region {
             position: tuinix::Position {
                 row: region.position.row + crate::sheet_content_origin(self.orientation).row,
@@ -1139,16 +1105,6 @@ impl State {
             },
             size: crate::sheet_content_size(region.size, self.orientation),
         })
-    }
-
-    /// Returns whether the sheet at `index` is drawn without a border.
-    ///
-    /// Only the full-screen sheet is: it is shown as if it were the whole
-    /// terminal, so it has no neighbour to be closed off from and no line to
-    /// spend on one. The renderer asks this so the sheet's content fills the
-    /// whole region rather than the rows above a border.
-    pub fn sheet_is_bordered(&self, index: usize) -> bool {
-        !(self.full_screen && Some(index) == self.focused_index())
     }
 
     /// Records the new size and lays every sheet out again.
@@ -1193,9 +1149,6 @@ impl State {
         self.stack.remove(index);
         if was_focused {
             self.focused = successor(self.stack.sheets(), index);
-            // A sheet dying under full screen would leave nothing to show, so
-            // the flag clears rather than zoom the sheet that took its place.
-            self.full_screen = false;
         }
         // No `CloseSession` is returned: the child is already gone -- this event
         // is how the edge reports that -- so there is no session left to close.
@@ -1235,9 +1188,6 @@ impl State {
         self.stack.remove(index);
         if was_focused {
             self.focused = successor(self.stack.sheets(), index);
-            // A full-screen sheet whose spawn failed would leave nothing to
-            // show, so the flag clears rather than zoom the sheet below it.
-            self.full_screen = false;
         }
         self.error = Some(message);
         let mut actions = Vec::new();

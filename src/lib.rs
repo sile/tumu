@@ -8,7 +8,7 @@
 //! This crate holds everything that does not touch a file descriptor, a child
 //! process, or a clock: the stack model ([`Stack`]) with its size derivation,
 //! the state ([`State`]) with its pure handlers -- including which sheet the
-//! commands act on and whether it is shown full screen -- and the renderer
+//! commands act on and the odds the stack splits by -- and the renderer
 //! that paints a [`Frame`](tuinix::Frame) from that state. The one thing the
 //! core decides but does not perform is I/O: spawning children, reading and
 //! writing the terminal, and resizing the PTYs all happen at the edge in the

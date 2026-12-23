@@ -1,7 +1,7 @@
 //! The prefix menu: its layout as data, derived from the bindings.
 //!
 //! The menu is a small box centred on the terminal that lists every prefix
-//! chord. It is a *view*, like full screen: it changes no sheet's region, so it
+//! chord. It is a *view*: it changes no sheet's region, so it
 //! lives outside [`State::regions`](crate::State::regions) and is painted over
 //! the composed screen afterwards. Nothing here draws: the layout is the box,
 //! the rows of text to put in it, and the rectangle each row occupies, and the

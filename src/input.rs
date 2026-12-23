@@ -161,8 +161,13 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         key: chord('z'),
-        command: Command::ToggleFullScreen,
-        label: "full screen",
+        command: Command::MaximiseSheet,
+        label: "maximise sheet",
+    },
+    Binding {
+        key: chord('w'),
+        command: Command::HalveSheet,
+        label: "halve sheets",
     },
     Binding {
         key: chord('l'),
