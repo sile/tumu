@@ -314,13 +314,13 @@ fn a_horizontal_focused_header_is_bold_and_its_neighbour_is_not() {
 }
 
 #[test]
-fn a_maximised_sheet_keeps_its_bold_border_and_the_sheet_below_its_line() {
-    // `prefix z` maximises the top sheet by the odds: it still draws its
-    // border -- bold, being focused -- and the sheet below keeps its one line.
+fn a_wide_sheet_keeps_its_bold_border_and_the_sheet_below_its_line() {
+    // `prefix z` gives the top sheet wide odds: it still draws its border --
+    // bold, being focused -- and the sheet below keeps its one line.
     let mut state = started(24, 40, VERTICAL);
     press(&mut state, 'c');
     press(&mut state, 'z');
-    assert!(state.ratio().is_maximised());
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     let frame = tumu::frame(&state, &no_grids());
     let text: String = frame.chars().map(|(_, ch)| ch.value()).collect();
@@ -334,7 +334,7 @@ fn a_maximised_sheet_keeps_its_bold_border_and_the_sheet_below_its_line() {
     let mut corners = frame
         .chars()
         .filter(|(position, ch)| position.col == 0 && ch.value() == '└');
-    let top_border = corners.next().expect("the maximised sheet's corner");
+    let top_border = corners.next().expect("the wide sheet's corner");
     assert_eq!(top_border.0.row, 22, "the top sheet ends one row above");
     assert!(top_border.1.style().bold, "the focused border is bold");
     let lower = corners
@@ -388,15 +388,15 @@ fn a_horizontal_sheets_contents_start_below_the_header() {
 }
 
 #[test]
-fn a_maximised_sheet_puts_its_contents_below_its_border_whichever_the_orientation() {
-    // A maximised sheet is just a sheet whose region is tall: it still draws
-    // its border, so horizontally its content starts one row down below the
-    // header -- the same origin `sheet_content_origin` gives every sheet and
+fn a_wide_sheet_puts_its_contents_below_its_border_whichever_the_orientation() {
+    // A wide sheet is just a sheet whose region is tall: it still draws its
+    // border, so horizontally its content starts one row down below the header
+    // -- the same origin `sheet_content_origin` gives every sheet and
     // `content_region_of` gives the cursor.
     let mut state = started(24, 40, HORIZONTAL);
     press(&mut state, 'c');
     press(&mut state, 'z');
-    assert!(state.ratio().is_maximised());
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     let top: Vec<termnix::Cell> = "TOP"
         .chars()
@@ -419,7 +419,7 @@ fn a_maximised_sheet_puts_its_contents_below_its_border_whichever_the_orientatio
 
     assert!(
         row_text(&frame, 0).starts_with("┌ [C-q ...]"),
-        "the maximised sheet's header owns row 0"
+        "the wide sheet's header owns row 0"
     );
     assert_eq!(
         row_text(&frame, 1).trim_end(),

@@ -681,7 +681,7 @@ impl State {
             Command::WidenSheet => self.handle_resize_split(1),
             Command::NarrowSheet => self.handle_resize_split(-1),
             Command::RotateOrientation => self.handle_rotate_orientation(),
-            Command::MaximiseSheet => self.handle_set_ratio(crate::Ratio::maximised()),
+            Command::WideSheet => self.handle_set_ratio(crate::Ratio::wide()),
             Command::HalveSheet => self.handle_set_ratio(crate::Ratio::DEFAULT),
             Command::EditScrollback => self.handle_edit_scrollback(),
             Command::PasteClipboard => self.handle_paste_clipboard(),
@@ -1027,11 +1027,11 @@ impl State {
 
     /// Sets the stack's odds to `ratio` and resizes every sheet to match.
     ///
-    /// This is what the odds shortcuts (`prefix z`, `prefix w`) run: each one
-    /// sets a fixed value outright, so nothing is remembered and pressing the
-    /// same key twice asks for the value it already holds. Setting the same
-    /// value again is a no-op -- nothing to resize -- the same as a step that
-    /// lands where it started.
+    /// This is what the odds shortcuts (`prefix z`: the wide `100 : 1` odds,
+    /// `prefix w`: the halving `1 : 1`) run: each one sets a fixed value
+    /// outright, so nothing is remembered and pressing the same key twice asks
+    /// for the value it already holds. Setting the same value again is a no-op
+    /// -- nothing to resize -- the same as a step that lands where it started.
     ///
     /// An empty stack has no split to set, so it is a no-op for the same
     /// reason a step is.
@@ -1071,10 +1071,10 @@ impl State {
     /// Returns the region of every sheet, in stack order.
     ///
     /// Every region is derived from the size, the order, the odds, and the
-    /// orientation -- there is no hidden sheet and no flag: a maximised ratio
-    /// simply gives the top sheet every cell the sheets below it do not need
-    /// for their lines, so every sheet keeps its region. The returned vector is
-    /// always as long as the stack.
+    /// orientation -- there is no hidden sheet and no flag: a wide ratio simply
+    /// gives the top sheet most of the space by the same arithmetic as any
+    /// other, so every sheet keeps its region. The returned vector is always as
+    /// long as the stack.
     pub fn regions(&self) -> Vec<tuinix::Region> {
         self.stack.regions(self.size, self.orientation)
     }
@@ -1089,11 +1089,11 @@ impl State {
     /// Returns the *content* region of the sheet at `index`: the part of its
     /// region the child's grid covers, border excluded.
     ///
-    /// Every sheet is bordered now -- the maximised one included -- so it loses
-    /// one line to the border along the stack's axis, and the content is a
+    /// Every sheet is bordered, so it loses one line to the border along the
+    /// stack's axis, and the content is a
     /// [`sheet_content_size`](crate::sheet_content_size) at
     /// [`sheet_content_origin`](crate::sheet_content_origin) inside the region.
-    /// There is no exception for a maximised sheet.
+    /// There is no exception: a wide ratio is just a ratio.
     ///
     /// Returns `None` when there is no such sheet.
     pub fn content_region_of(&self, index: usize) -> Option<tuinix::Region> {

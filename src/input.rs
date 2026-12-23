@@ -161,8 +161,8 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         key: chord('z'),
-        command: Command::MaximiseSheet,
-        label: "maximise sheet",
+        command: Command::WideSheet,
+        label: "wide sheet",
     },
     Binding {
         key: chord('w'),

@@ -57,6 +57,7 @@ pub use orientation::Orientation;
 // floor is not spelled out there.
 pub use ratio::{
     DEFAULT_NUM as DEFAULT_RATIO_NUM, MAX_NUM as MAX_RATIO_NUM, MIN_NUM as MIN_RATIO_NUM, Ratio,
+    WIDE_NUM as WIDE_RATIO_NUM,
 };
 pub use render::{
     SheetGrid, SheetGrids, draw_sheet_grid, error_frame, frame, menu_frame, sheet_content_origin,

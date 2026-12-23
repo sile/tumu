@@ -87,8 +87,8 @@ $            |[C |   s2    |
     but the sheet sizes are calculated from them, so a
     resize (a rotation, most of all) re-lays the stack out rather than moving it
 - a sheet can be swaped to the top, or, move to the stop
-- the widest a sheet goes is the maximised odds: `prefix z` gives the top sheet
-  every cell the sheets below it do not need for their border lines
+- the widest a sheet goes is the wide odds, `100 : 1`: `prefix z` gives the top
+  sheet almost all of the space, the sheets below keeping whatever is left
 - the stacking axis is a setting, not a guess: `--orientation vertical|horizontal`
   (or `$TUMU_ORIENTATION`) picks it at startup and `prefix r` flips it
 - a prefix chord starts tumu commands (see `Keys` below)
@@ -132,8 +132,7 @@ visible in the frame alone without reading the label.
 A sheet's content is the region above its bottom border (or below its header,
 horizontally): the border line is the sheet's own, not the child's, so the
 child's grid is one row shorter than the sheet either way. That holds for every
-sheet, the maximised one included: `prefix z` gives a sheet a tall region, not
-a border-less one.
+sheet: `prefix z` gives a sheet a tall region, not a border-less one.
 
 Shell
 -----
@@ -243,10 +242,10 @@ squeezed away.
 
 Two shortcuts set the odds outright, whatever they were before:
 
-- `prefix z` -- maximised: a sheet takes every cell the sheets below it do not
-  need for their border lines (the top sheet fills the terminal down to the one
-  line each sheet below keeps). `prefix +` while maximised is a no-op and
-  `prefix -` leaves the state for the widest plain odds, `5 : 1`.
+- `prefix z` -- the wide odds, `100 : 1`: a sheet takes almost all of the
+  space (the top sheet fills the terminal, the sheets below keeping whatever
+  the rounding leaves them). It is just a ratio, not a mode: `prefix +` is a
+  no-op while the odds are past its ceiling and `prefix -` narrows from there.
 - `prefix w` -- the halving, `1 : 1`, the default the README draws.
 
 Neither is a toggle and neither remembers what came before: a shortcut names
@@ -289,7 +288,7 @@ and the setting needs no check against the binding table.
 - `prefix +` -- widen the sheets at hand (a wider share of the split)
 - `prefix -` -- narrow the sheets at hand
 - `prefix r` -- flip the stacking axis (vertical / horizontal)
-- `prefix z` -- maximise the sheets at hand (all but one line per sheet below)
+- `prefix z` -- give the sheets at hand the wide odds (`100 : 1`)
 - `prefix w` -- halve the sheets (`1 : 1`)
 - `prefix l` -- open the focused sheet's scrollback in an editor (see below)
 - `prefix y` -- paste the clipboard into the focused sheet (see below)

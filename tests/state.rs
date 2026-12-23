@@ -186,9 +186,9 @@ fn an_unbound_latched_key_does_nothing() {
     let mut state = state_with(24, 80, 1);
     state.update(tumu::Event::Key(prefix()));
 
-    // `w` is bound to nothing (`z` is the full-screen toggle now, so the test
-    // needs a key that stays free).
-    let actions = state.update(tumu::Event::Key(ch('w')));
+    // `q` is bound to nothing in the prefix (it is the extended menu's quit),
+    // so the test needs a key that stays free.
+    let actions = state.update(tumu::Event::Key(ch('q')));
 
     assert!(actions.is_empty());
     assert!(!state.prefix);
@@ -1206,16 +1206,18 @@ fn exiting_a_focused_sheet_moves_the_focus() {
 }
 
 #[test]
-fn maximising_gives_the_top_sheet_everything_the_rest_do_not_need_for_their_borders() {
-    // The odds become maximised. Horizontally the extent is the columns: the
-    // top sheet claims them minus one per sheet below it -- the line each keeps
-    // for its border -- and the sheet below keeps that one column for its
-    // header. No sheet is hidden.
+fn the_wide_shortcut_gives_the_top_sheet_all_but_the_line_below() {
+    // The odds become the wide `100 : 1`. Horizontally the extent is the
+    // columns: 100 parts of 101 of 80 round up to 80, then the clamp that
+    // keeps every sheet a cell takes one back for the sheet below, so the top
+    // sheet takes 79 columns and the lower one keeps its one-column border --
+    // the same shape the old special case drew, by plain odds. No sheet is
+    // hidden.
     let mut state = state_with(24, 80, 2);
 
     let actions = run_command(&mut state, 'z');
 
-    assert!(state.ratio().is_maximised(), "the odds are maximised");
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     let regions = state.regions();
     assert_eq!(regions.len(), 2);
     assert_eq!(regions[0].size.cols, 79, "the top sheet takes the rest");
@@ -1245,11 +1247,14 @@ fn maximising_gives_the_top_sheet_everything_the_rest_do_not_need_for_their_bord
 }
 
 #[test]
-fn maximising_three_sheets_leaves_one_line_each_below() {
+fn the_wide_shortcut_with_three_sheets_leaves_one_line_each_below() {
     let mut state = state_with(24, 80, 3);
 
     run_command(&mut state, 'z');
 
+    // 100 parts of 101 of 80 rounds up to 80, clamped to 78 to keep a cell for
+    // each of the two sheets below; of the 2 left, 100 parts of 101 round up to
+    // 2 again, clamped to 1, leaving the last its one column.
     let regions = state.regions();
     assert_eq!(regions[0].size.cols, 78);
     assert_eq!(regions[1].size.cols, 1);
@@ -1257,27 +1262,32 @@ fn maximising_three_sheets_leaves_one_line_each_below() {
 }
 
 #[test]
-fn narrowing_from_maximised_lands_on_the_widest_plain_odds() {
-    // `prefix -` leaves the maximised state and steps `num` down from
-    // `MAX_NUM`, so the user can narrow from full screen without first picking
-    // another shortcut. `prefix +` while maximised is a no-op.
+fn a_step_after_the_wide_shortcut_lands_on_the_widest_stepped_odds() {
+    // `prefix -` steps `num` down from the wide `100`, first to `99`, still far
+    // above the stepped ceiling `MAX_NUM`; the squeeze is the same until the
+    // count of steps catches up. `prefix +` while wide is a no-op because the
+    // step's ceiling is `MAX_NUM` -- and `widened` on a value above the range
+    // is already at the ceiling.
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
 
     let widen = run_command(&mut state, '+');
-    assert!(widen.is_empty(), "already at the ceiling: {widen:?}");
-    assert!(state.ratio().is_maximised());
+    assert!(
+        widen.is_empty(),
+        "already above the stepped ceiling: {widen:?}"
+    );
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     run_command(&mut state, '-');
 
-    assert!(!state.ratio().is_maximised());
-    assert_eq!(state.ratio(), tumu::Ratio::from_num(tumu::MAX_RATIO_NUM));
-    // The columns are what the odds split here: `5 : 1` of 80 rounds up to 67.
-    assert_eq!(state.regions()[0].size.cols, 67);
+    assert_eq!(state.ratio(), tumu::Ratio::new(99, 1).expect("99:1"));
+    // The columns are what the odds split here: `99 : 1` of 80 rounds up to
+    // 80, clamped to 79 for the sheet below, so the squeeze is unchanged.
+    assert_eq!(state.regions()[0].size.cols, 79);
 }
 
 #[test]
-fn pressing_maximise_twice_is_a_no_op() {
+fn pressing_the_wide_shortcut_twice_is_a_no_op() {
     // The shortcut sets a value; it is not a toggle. Pressing it again asks for
     // what is already in hand, so nothing is resized and the odds stay put.
     let mut state = state_with(24, 80, 2);
@@ -1287,7 +1297,7 @@ fn pressing_maximise_twice_is_a_no_op() {
     let actions = run_command(&mut state, 'z');
 
     assert!(actions.is_empty());
-    assert_eq!(state.ratio(), tumu::Ratio::maximised());
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     assert_eq!(state.regions(), before);
 }
 
@@ -1300,24 +1310,24 @@ fn the_halving_shortcut_sets_one_to_one_whatever_the_odds_were() {
 
     assert_eq!(state.ratio(), tumu::Ratio::DEFAULT);
     assert_eq!(state.regions()[0].size.cols, 40);
-    // From maximised too: the shortcut names its value, so there is nothing to
-    // remember.
+    // From the wide odds too: the shortcut names its value, so there is
+    // nothing to remember.
     run_command(&mut state, 'z');
     run_command(&mut state, 'w');
     assert_eq!(state.ratio(), tumu::Ratio::DEFAULT);
 }
 
 #[test]
-fn a_resize_keeps_the_maximised_odds_and_re_lays_them_out() {
+fn a_resize_keeps_the_wide_odds_and_re_lays_them_out() {
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
 
     // The odds are not a position a resize could invalidate: the stack is
-    // re-derived at the new size, the top sheet taking the extent minus the
-    // one line the sheet below keeps.
+    // re-derived at the new size, 100 parts of 101 of 30 columns rounding up
+    // to 30, so the sheet below keeps its one column.
     state.update(tumu::Event::Resize(size(40, 30)));
 
-    assert!(state.ratio().is_maximised());
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     let regions = state.regions();
     assert_eq!(regions[0].size.cols, 29);
     assert_eq!(regions[0].size.rows, 40);
@@ -1325,15 +1335,16 @@ fn a_resize_keeps_the_maximised_odds_and_re_lays_them_out() {
 }
 
 #[test]
-fn the_top_sheet_stays_maximised_when_a_new_sheet_is_pushed() {
+fn the_top_sheet_stays_wide_when_a_new_sheet_is_pushed() {
     let mut state = state_with(24, 80, 1);
     run_command(&mut state, 'z');
-    assert!(state.ratio().is_maximised());
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     run_command(&mut state, 'c');
 
     // The odds are the stack's, not the focused sheet's: the new sheet is on
-    // top and takes the extent minus the line the older one keeps.
+    // top and takes 100 parts of 101 of the columns, leaving the older one its
+    // one column.
     let regions = state.regions();
     assert_eq!(regions.len(), 2);
     assert_eq!(regions[0].size.cols, 79);
@@ -1341,23 +1352,23 @@ fn the_top_sheet_stays_maximised_when_a_new_sheet_is_pushed() {
 }
 
 #[test]
-fn the_maximised_odds_survive_the_top_sheet_exiting() {
+fn the_wide_odds_survive_the_top_sheet_exiting() {
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
     let top = state.stack.sheets()[0].0;
 
     state.update(tumu::Event::SessionExited(top));
 
-    // The odds are the stack's property and are not cleared when a sheet goes:
-    // with one sheet left, the maximised ratio is the whole terminal.
-    assert!(state.ratio().is_maximised());
+    // The odds are the stack's property and are not cleared when a sheet
+    // goes: with one sheet left, the wide ratio is the whole terminal.
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     assert_eq!(state.stack.len(), 1);
     assert_eq!(state.regions()[0].size.rows, 24);
     assert_eq!(state.regions()[0].size.cols, 80);
 }
 
 #[test]
-fn an_empty_stack_with_maximised_odds_has_no_regions() {
+fn an_empty_stack_with_wide_odds_has_no_regions() {
     let mut state = state_with(24, 80, 1);
     run_command(&mut state, 'z');
     run_ext_close(&mut state);
@@ -1367,7 +1378,7 @@ fn an_empty_stack_with_maximised_odds_has_no_regions() {
 }
 
 #[test]
-fn a_sheet_below_a_maximised_one_keeps_its_region() {
+fn a_sheet_below_a_wide_one_keeps_its_region() {
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
 
@@ -1412,11 +1423,11 @@ fn a_horizontal_sheet_offers_its_child_a_header_row_off_its_region() {
 }
 
 #[test]
-fn a_maximised_sheet_offers_its_child_its_region_less_its_border() {
-    // Every sheet is bordered, the maximised one included: its content is one
-    // row shorter than its region. The sheet below keeps its one border line,
-    // and horizontally that line is a header above the content, so its content
-    // is the full height one column wide.
+fn a_wide_sheet_offers_its_child_its_region_less_its_border() {
+    // Every sheet is bordered, the wide one included: its content is one row
+    // shorter than its region. The sheet below keeps its one-column region;
+    // horizontally its header spans that column and its content is the rows
+    // below the header.
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
 
@@ -1515,14 +1526,14 @@ fn clicking_outside_every_sheet_changes_nothing() {
 }
 
 #[test]
-fn the_border_line_of_a_sheet_below_a_maximised_one_is_still_clickable() {
+fn the_border_line_of_a_sheet_below_a_wide_one_is_still_clickable() {
     let mut state = state_with(24, 80, 2);
     let below = state.stack.sheets()[1].0;
     run_command(&mut state, 'z');
 
-    // Maximising gives the top sheet all but one line per sheet below; that
-    // line is the lower sheet's own header, so a click on it lands on the lower
-    // sheet and moves the focus there.
+    // The wide odds give the top sheet all but one column per sheet below;
+    // that column is the lower sheet's own header, so a click on it lands on
+    // the lower sheet and moves the focus there.
     state.update(tumu::Event::Mouse(click(0, 79)));
 
     assert_eq!(state.focused, Some(below));
@@ -2214,19 +2225,19 @@ fn a_failed_spawn_closes_the_sheet_and_keeps_the_message() {
 }
 
 #[test]
-fn a_failed_spawn_leaves_the_maximised_odds_for_the_sheet_below() {
-    // The failed sheet is removed and the odds stay the stack's: with the
-    // maximised ratio and one sheet left, it takes the whole terminal.
+fn a_failed_spawn_leaves_the_wide_odds_for_the_sheet_below() {
+    // The failed sheet is removed and the odds stay the stack's: with the wide
+    // ratio and one sheet left, it takes the whole terminal.
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
-    assert!(state.ratio().is_maximised());
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     state.update(tumu::Event::SessionFailed {
         index: 0,
         message: "boom".to_string(),
     });
 
-    assert!(state.ratio().is_maximised());
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     assert_eq!(state.regions()[0].size.rows, 24);
     assert!(state.error.is_some());
 }

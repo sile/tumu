@@ -196,8 +196,8 @@ fn the_split_steps_redraw_the_border_where_the_share_lands() {
 }
 
 #[test]
-fn the_maximise_shortcut_gives_the_top_sheet_all_but_the_line_below() {
-    let mut tumu = harness("maximise");
+fn the_wide_shortcut_gives_the_top_sheet_all_but_the_line_below() {
+    let mut tumu = harness("wide");
     tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
@@ -205,10 +205,9 @@ fn the_maximise_shortcut_gives_the_top_sheet_all_but_the_line_below() {
         header(h, 0, 40).starts_with("┌ [C-q ...]") && header(h, 40, 40).starts_with("┌")
     });
 
-    // `z` sets the odds to the maximised state: horizontally the top sheet
-    // takes the 80 columns minus the one column the sheet below keeps for its
-    // header, so the top sheet's header now covers 0..79 and the lower sheet's
-    // corner sits at column 79.
+    // `z` sets the wide `100 : 1` odds: horizontally the top sheet takes all
+    // but one of the 80 columns, so the top sheet's header now covers 0..79 and
+    // the lower sheet's corner sits at column 79.
     tumu.send_prefix();
     tumu.send_char('z');
     tumu.wait_until("the top sheet takes all but one column", |h| {

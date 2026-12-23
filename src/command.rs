@@ -85,24 +85,23 @@ pub enum Command {
     /// only when it is asked to.
     RotateOrientation,
 
-    /// Give the sheets at hand every cell the sheets below do not need for
-    /// their borders.
+    /// Give the sheets at hand the wide odds, `100 : 1`.
     ///
-    /// This is `prefix z`: the maximised [ratio](crate::Ratio), the widest the
-    /// stack goes. It is a setting of the odds, not a mode the layout is in --
-    /// there is no separate full-screen flag and no remembered ratio to
-    /// return to. Another shortcut (`prefix w`) or `prefix -` sets the odds
-    /// back to a smaller value.
+    /// This is `prefix z`: the [wide ratio](crate::Ratio::wide), a very
+    /// lopsided share of the space. It is a setting of the odds, not a mode the
+    /// layout is in -- there is no separate full-screen flag and no remembered
+    /// ratio to return to. Another shortcut (`prefix w`) or `prefix -` sets the
+    /// odds back to a smaller value.
     ///
     /// This is a *layout* change, not a view one: every region is derived from
     /// the odds, so the sessions are resized to match.
-    MaximiseSheet,
+    WideSheet,
 
     /// Give the sheets at hand the halving, `1 : 1`.
     ///
     /// This is `prefix w`: the default the README draws. Like
-    /// [`MaximiseSheet`](Command::MaximiseSheet) it sets the odds outright,
-    /// whatever they were before, and resizes the sessions to match.
+    /// [`WideSheet`](Command::WideSheet) it sets the odds outright, whatever
+    /// they were before, and resizes the sessions to match.
     HalveSheet,
 
     /// Hand the focused sheet's scrollback to an external editor.
