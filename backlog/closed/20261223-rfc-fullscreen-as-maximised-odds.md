@@ -58,8 +58,8 @@ Only the `Ratio` the stack already carries decides the layout.
   toggle one. A shortcut that wants to be undone is undone by pressing another
   shortcut or by `prefix -`, not by pressing the same key again.
 
-- The shortcuts are a set of commands, not one toggle. Each sets the stack's
-  ratio to a fixed value, the way `--ratio N` does at startup:
+- The shortcuts are not one toggle. Each sets the stack's ratio to a fixed
+  value, the way `--ratio N` does at startup:
 
   - `prefix z` -- the widest: the maximised state. A sheet at the top takes the
     terminal minus the lines the sheets below it keep.
@@ -134,3 +134,17 @@ border row there is nothing to read their titles from.
 - Does the ratio survive a `RotateOrientation` while maximised? Expected:
   yes -- the ratio is about the axis, not the rows, so the maximised sheet
   takes the axis' extent minus the others' lines in either orientation.
+
+## Outcome
+
+Accepted. Implemented in PR #9 (`74c1120`, `08bd58d`, `ef5e5b3`, merged as
+`4e9738d`), with two changes from the design above. `prefix z` sets plain
+`100 : 1` odds (`Ratio::wide()`, `WIDE_NUM`) instead of a maximised state:
+there is no `maximised` flag and `Stack::regions` splits by the ratio as it
+does for any other, so the sheets below keep their one line and the sheet at
+the top takes the rest. And the shortcuts are one `Command::SetRatio(Ratio)`
+carrying the ratio (`prefix z` = `Ratio::wide()`, `prefix w` = `Ratio::DEFAULT`),
+so a new pair of odds is a new binding and no new command. `State::full_screen`,
+`sheet_is_bordered`, and the renderer's `bordered` branches are gone; every
+sheet draws its border row. The menu labels spell the odds out (`wide odds
+100 : 1`, `halve odds 1 : 1`), and the README says the same.
