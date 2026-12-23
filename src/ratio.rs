@@ -15,14 +15,28 @@
 /// stay equal.
 pub const DEFAULT_NUM: u32 = 1;
 
-/// The widest a sheet's share may be made, as the `num` of a `num : 1` ratio.
+/// The widest a sheet's share may be made by a step, as the `num` of a
+/// `num : 1` ratio.
 ///
 /// A sheet claims `num` parts against the one part every sheet below it shares,
 /// so the odds are always `num : 1`. Past a handful the sheet is most of the
-/// screen and a step more is a change nobody can see, so `num` is kept within
-/// this bound: `prefix +` at the top of the range is a no-op rather than a
-/// ratio that grows without end.
+/// screen and a step more is a change nobody can see, so a step keeps `num`
+/// within this bound: `prefix +` at the top of the range is a no-op rather
+/// than a ratio that grows without end.
+///
+/// The shortcut `prefix z` sets the wider [`WIDE_NUM`](WIDE_NUM) outright,
+/// which is past the ceiling a step stops at: a single key to give one sheet
+/// the screen without growing the odds one part at a time.
 pub const MAX_NUM: u32 = 5;
+
+/// The `num` of the wide odds `prefix z` sets, as a `num : 1` ratio.
+///
+/// It is not a mode: the stack is still split by a plain fraction, just a very
+/// lopsided one. At a hundred parts to one the sheet at hand takes all but a
+/// sliver of the space -- the cells the sheets below are due are one row per
+/// sheet at most -- and a larger number would only hide the difference in
+/// rounding.
+pub const WIDE_NUM: u32 = 100;
 
 /// The narrowest a sheet's share may be made, as the `num` of a `num : 1`
 /// ratio.
@@ -76,8 +90,9 @@ impl Ratio {
     /// +/-` speak of a sheet's share against everything below it as a single
     /// number, and that number is always `num` against a fixed `den` of one.
     /// Clamping rather than rejecting an out-of-range number means a `--ratio
-    /// 99` starts at the widest share tumu offers instead of refusing to run,
-    /// and a `0` starts at the narrowest instead of making a ratio of no odds.
+    /// 99` starts at the widest share a step reaches instead of refusing to
+    /// run, and a `0` starts at the narrowest instead of making a ratio of no
+    /// odds.
     pub const fn from_num(num: u32) -> Self {
         let num = if num < MIN_NUM {
             MIN_NUM
@@ -87,6 +102,18 @@ impl Ratio {
             num
         };
         Self { num, den: 1 }
+    }
+
+    /// Returns the wide odds `prefix z` sets: [`WIDE_NUM`] parts to one.
+    ///
+    /// It is a plain ratio of the same shape as the rest, not a state: there
+    /// is nothing to enter or leave, and the odds it names are the odds the
+    /// stack holds like any other.
+    pub const fn wide() -> Self {
+        Self {
+            num: WIDE_NUM,
+            den: 1,
+        }
     }
 
     /// Returns the odds with the sheet's share one part wider, or the same odds

@@ -95,6 +95,43 @@ fn widening_and_narrowing_move_the_share_one_part_at_a_time() {
 }
 
 #[test]
+fn the_wide_odds_are_a_hundred_to_one() {
+    assert_eq!(
+        Ratio::wide(),
+        Ratio::new(tumu::WIDE_RATIO_NUM, 1).expect("100:1")
+    );
+    assert_eq!(Ratio::wide().num, 100);
+    assert_eq!(Ratio::wide().den, 1);
+    // It is past the ceiling a step stops at, so it is not clamped by it.
+    assert!(Ratio::wide().num > tumu::MAX_RATIO_NUM);
+}
+
+#[test]
+fn the_wide_odds_take_almost_everything() {
+    let ratio = Ratio::wide();
+
+    // 100 parts of 101 of 80 columns rounds up to 80: the crown takes it all.
+    // The clamp in `Stack::regions` is what gives the sheets below their cells,
+    // not this arithmetic.
+    assert_eq!(ratio.share_of(80), 80);
+    assert_eq!(ratio.share_of(24), 24);
+    // At one row there is nothing to round away.
+    assert_eq!(ratio.share_of(1), 1);
+}
+
+#[test]
+fn widening_from_the_wide_odds_is_a_no_op() {
+    // `widened` only moves `num` when it stays within `MAX_NUM`; a value
+    // already past that ceiling is left as it is.
+    assert_eq!(Ratio::wide().widened(), Ratio::wide());
+}
+
+#[test]
+fn narrowing_from_the_wide_odds_steps_down_by_one() {
+    assert_eq!(Ratio::wide().narrowed(), Ratio::new(99, 1).expect("99:1"));
+}
+
+#[test]
 fn the_ends_of_the_range_are_no_ops() {
     let wide = Ratio::from_num(tumu::MAX_RATIO_NUM);
     let narrow = Ratio::from_num(tumu::MIN_RATIO_NUM);

@@ -1,8 +1,8 @@
 //! Painting the stack into a [`Frame`](tuinix::Frame).
 //!
 //! The layout comes from [`State::regions`](crate::State::regions), never from
-//! the stack directly: that one call is where full screen narrows the drawing to
-//! the focused sheet, so the renderer needs no rule of its own for it.
+//! the stack directly: every sheet is laid out from the size, the order, and
+//! the odds, so the renderer needs no rule of its own for it.
 //!
 //! Drawing is free of I/O: it reads a [`State`](crate::State) and writes into a
 //! frame, so a test can assert on the frame as data. What the edge does with the
@@ -215,9 +215,7 @@ fn convert_color(color: Option<termnix::Color>) -> Option<tuinix::Color> {
 /// the header. The screen position of the sheet is applied when the sheet is
 /// composed into the screen, not when it is drawn.
 ///
-/// A full-screen sheet draws no border (see [`State::content_region_of`]), so
-/// this size is only the bordered case; the full-screen case is the region
-/// itself.
+/// Every sheet is bordered, so this is the size of every sheet's content.
 pub fn sheet_content_size(size: tuinix::Size, orientation: crate::Orientation) -> tuinix::Size {
     match orientation {
         crate::Orientation::Vertical | crate::Orientation::Horizontal => tuinix::Size {
@@ -241,12 +239,12 @@ pub fn sheet_content_origin(orientation: crate::Orientation) -> tuinix::Position
 
 /// Paints `state` and `contents` into a fresh frame of the state's size.
 ///
-/// Each visible sheet is drawn into a frame of its own region (see
-/// [`sheet_frame()`]) and the sheet frames are composed onto the screen with
+/// Each sheet is drawn into a frame of its own region (see [`sheet_frame()`])
+/// and the sheet frames are composed onto the screen with
 /// [`Frame::put_frame()`](tuinix::Frame::put_frame). Composing a sheet frame
 /// paints its whole rectangle, blanks included, but a sheet's region does not
-/// overlap its neighbours', so no sheet can erase another; a hidden sheet (full
-/// screen on another) has an empty region and is skipped whole.
+/// overlap its neighbours', so no sheet can erase another; a sheet whose region
+/// is empty is skipped whole.
 ///
 /// The contents are the grids of the live sessions, which the core does not
 /// own, so they arrive through `contents`, keyed by the session a sheet hosts.
@@ -259,45 +257,25 @@ pub fn frame(state: &State, contents: &SheetGrids) -> tuinix::Frame {
     for (index, ((_, sheet), region)) in
         state.stack.sheets().iter().zip(state.regions()).enumerate()
     {
-        // A sheet the full screen hides has no region, so there is nothing to
-        // draw or place.
+        // A sheet with no region (a stack outnumbering the cells) has nothing
+        // to draw or place.
         if region.size.rows == 0 || region.size.cols == 0 {
             continue;
         }
-        // A full-screen sheet draws no border: it fills its region whole, so
-        // there is no line to reserve and no `sheet_frame` to compose under it.
-        let bordered = state.sheet_is_bordered(index);
-        let mut sheet_frame = if bordered {
-            sheet_frame(
-                sheet,
-                region.size,
-                focused == Some(index),
-                orientation,
-                state.prefix_char,
-            )
-        } else {
-            tuinix::Frame::new(region.size)
-        };
+        let mut sheet_frame = sheet_frame(
+            sheet,
+            region.size,
+            focused == Some(index),
+            orientation,
+            state.prefix_char,
+        );
         if let Some(grid) = contents.grid(index) {
-            let content_size = if bordered {
-                sheet_content_size(region.size, orientation)
-            } else {
-                region.size
-            };
-            let mut content = tuinix::Frame::new(content_size);
+            let mut content = tuinix::Frame::new(sheet_content_size(region.size, orientation));
             draw_sheet_grid(&mut content, grid);
-            // The content frame sits where `sheet_content_origin` puts it for a
-            // bordered sheet: the sheet's own corner vertically (the border is
-            // the last row), one row down horizontally (the border is the
-            // header). A full-screen sheet has no border and no header, so its
-            // content fills its frame from the corner, whichever way the stack
-            // runs -- the same origin `content_region_of` gives it, which is
-            // where the cursor is derived from.
-            let origin = if bordered {
-                sheet_content_origin(orientation)
-            } else {
-                tuinix::Position::ORIGIN
-            };
+            // The content frame sits where `sheet_content_origin` puts it: the
+            // sheet's own corner vertically (the border is the last row), one
+            // row down horizontally (the border is the header).
+            let origin = sheet_content_origin(orientation);
             sheet_frame.put_frame(origin, &content);
         }
         screen.put_frame(region.position, &sheet_frame);

@@ -166,6 +166,11 @@ impl Stack {
     /// two sheets are `1:1` and three are `1:1` then `1:1` of the rest --
     /// exactly the odds the README gives.
     ///
+    /// Every sheet is split by the same odds, with no state of its own: a very
+    /// wide ratio, such as the one `prefix z` sets, gives the top sheet most of
+    /// the terminal by the same arithmetic as any other, leaving the sheets
+    /// below whatever the remainder rounds to.
+    ///
     /// The axis is an argument rather than something read from `size`, because
     /// it is a setting: the same terminal can stack either way, and the size
     /// alone no longer decides.

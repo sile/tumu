@@ -196,8 +196,8 @@ fn the_split_steps_redraw_the_border_where_the_share_lands() {
 }
 
 #[test]
-fn the_full_screen_command_fills_the_terminal_and_folds_back() {
-    let mut tumu = harness("full-screen");
+fn the_wide_shortcut_gives_the_top_sheet_all_but_the_line_below() {
+    let mut tumu = harness("wide");
     tumu.wait_for_text("[C-q ...]");
     tumu.send_prefix();
     tumu.send_char('c');
@@ -205,23 +205,19 @@ fn the_full_screen_command_fills_the_terminal_and_folds_back() {
         header(h, 0, 40).starts_with("┌ [C-q ...]") && header(h, 40, 40).starts_with("┌")
     });
 
+    // `z` sets the wide `100 : 1` odds: horizontally the top sheet takes all
+    // but one of the 80 columns, so the top sheet's header now covers 0..79 and
+    // the lower sheet's corner sits at column 79.
     tumu.send_prefix();
     tumu.send_char('z');
-
-    // The focused sheet takes the whole terminal and draws *no* border: a
-    // full-screen sheet has no neighbour to be closed off from, so the header
-    // row carries no border at all.
-    tumu.wait_until("no sheet border at all", |h| {
-        h.screen_rows()
-            .iter()
-            .all(|row| !row.contains('┌') && !row.contains('─'))
+    tumu.wait_until("the top sheet takes all but one column", |h| {
+        header(h, 0, 79).starts_with("┌ [C-q ...]") && header(h, 79, 1).starts_with("┌")
     });
 
+    // `w` sets the odds back to the halving: both sheets return to 40 columns.
     tumu.send_prefix();
-    tumu.send_char('z');
-
-    // Folding back restores both, with focus where it was.
-    tumu.wait_until("both sheet headers return", |h| {
+    tumu.send_char('w');
+    tumu.wait_until("the sheets are halved again", |h| {
         header(h, 0, 40).starts_with("┌ [C-q ...]") && header(h, 40, 40).starts_with("┌")
     });
 }

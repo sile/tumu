@@ -75,6 +75,11 @@ pub struct Binding {
     pub command: Command,
 
     /// The word the menu shows next to the key.
+    ///
+    /// Most bindings name a word of their own, and a command that carries a
+    /// value names the value: [`Command::SetRatio`] shows the odds it sets
+    /// (`100 : 1`, `1 : 1`), so the label cannot say something other than what
+    /// the command does.
     pub label: &'static str,
 }
 
@@ -161,8 +166,13 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         key: chord('z'),
-        command: Command::ToggleFullScreen,
-        label: "full screen",
+        command: Command::SetRatio(crate::Ratio::wide()),
+        label: "wide odds 100 : 1",
+    },
+    Binding {
+        key: chord('w'),
+        command: Command::SetRatio(crate::Ratio::DEFAULT),
+        label: "halve odds 1 : 1",
     },
     Binding {
         key: chord('l'),

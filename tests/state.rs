@@ -186,9 +186,9 @@ fn an_unbound_latched_key_does_nothing() {
     let mut state = state_with(24, 80, 1);
     state.update(tumu::Event::Key(prefix()));
 
-    // `w` is bound to nothing (`z` is the full-screen toggle now, so the test
-    // needs a key that stays free).
-    let actions = state.update(tumu::Event::Key(ch('w')));
+    // `q` is bound to nothing in the prefix (it is the extended menu's quit),
+    // so the test needs a key that stays free.
+    let actions = state.update(tumu::Event::Key(ch('q')));
 
     assert!(actions.is_empty());
     assert!(!state.prefix);
@@ -1041,7 +1041,6 @@ fn pasting_the_clipboard_leaves_the_stack_alone() {
     let after: Vec<tumu::SheetId> = state.stack.sheets().iter().map(|(id, _)| *id).collect();
     assert_eq!(after, before);
     assert_eq!(state.focused, focused);
-    assert!(!state.full_screen);
     assert!(!state.exit);
 }
 
@@ -1207,114 +1206,169 @@ fn exiting_a_focused_sheet_moves_the_focus() {
 }
 
 #[test]
-fn full_screen_gives_the_focused_sheet_the_whole_terminal() {
+fn the_wide_shortcut_gives_the_top_sheet_all_but_the_line_below() {
+    // The odds become the wide `100 : 1`. Horizontally the extent is the
+    // columns: 100 parts of 101 of 80 round up to 80, then the clamp that
+    // keeps every sheet a cell takes one back for the sheet below, so the top
+    // sheet takes 79 columns and the lower one keeps its one-column border --
+    // the same shape the old special case drew, by plain odds. No sheet is
+    // hidden.
     let mut state = state_with(24, 80, 2);
 
     let actions = run_command(&mut state, 'z');
 
-    assert!(state.full_screen);
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     let regions = state.regions();
     assert_eq!(regions.len(), 2);
-    // The focused sheet is on top and takes everything.
+    assert_eq!(regions[0].size.cols, 79, "the top sheet takes the rest");
+    assert_eq!(
+        regions[1].size.cols, 1,
+        "the sheet below keeps its border line"
+    );
     assert_eq!(regions[0].size.rows, 24);
-    assert_eq!(regions[0].size.cols, 80);
-    // The sheet below is hidden: it has no region at its index.
-    assert_eq!(regions[1].size.rows, 0);
-    assert_eq!(regions[1].size.cols, 0);
-    // Only the visible sheet is resized, and it takes the terminal's grid.
-    let grid = termnix::Size {
-        rows: std::num::NonZeroU16::new(24).expect("non-zero"),
-        cols: std::num::NonZeroU16::new(80).expect("non-zero"),
+    // Every region changed shape, so every session is resized to its content:
+    // both sheets keep their header row, so the content is one row shorter
+    // than the region.
+    let top = termnix::Size {
+        rows: std::num::NonZeroU16::new(23).expect("non-zero"),
+        cols: std::num::NonZeroU16::new(79).expect("non-zero"),
     };
     assert!(actions.contains(&tumu::Action::ResizeSession {
         index: 0,
-        size: grid
+        size: top
     }));
+    // The lower sheet's content is one column wide, which is non-zero, so it is
+    // resized too -- a one-column sheet is still a sheet.
     assert!(
-        !actions
+        actions
             .iter()
             .any(|action| matches!(action, tumu::Action::ResizeSession { index: 1, .. }))
     );
 }
 
 #[test]
-fn full_screen_is_its_own_inverse() {
+fn the_wide_shortcut_with_three_sheets_leaves_one_line_each_below() {
+    let mut state = state_with(24, 80, 3);
+
+    run_command(&mut state, 'z');
+
+    // 100 parts of 101 of 80 rounds up to 80, clamped to 78 to keep a cell for
+    // each of the two sheets below; of the 2 left, 100 parts of 101 round up to
+    // 2 again, clamped to 1, leaving the last its one column.
+    let regions = state.regions();
+    assert_eq!(regions[0].size.cols, 78);
+    assert_eq!(regions[1].size.cols, 1);
+    assert_eq!(regions[2].size.cols, 1);
+}
+
+#[test]
+fn a_step_after_the_wide_shortcut_lands_on_the_widest_stepped_odds() {
+    // `prefix -` steps `num` down from the wide `100`, first to `99`, still far
+    // above the stepped ceiling `MAX_NUM`; the squeeze is the same until the
+    // count of steps catches up. `prefix +` while wide is a no-op because the
+    // step's ceiling is `MAX_NUM` -- and `widened` on a value above the range
+    // is already at the ceiling.
     let mut state = state_with(24, 80, 2);
+    run_command(&mut state, 'z');
+
+    let widen = run_command(&mut state, '+');
+    assert!(
+        widen.is_empty(),
+        "already above the stepped ceiling: {widen:?}"
+    );
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
+
+    run_command(&mut state, '-');
+
+    assert_eq!(state.ratio(), tumu::Ratio::new(99, 1).expect("99:1"));
+    // The columns are what the odds split here: `99 : 1` of 80 rounds up to
+    // 80, clamped to 79 for the sheet below, so the squeeze is unchanged.
+    assert_eq!(state.regions()[0].size.cols, 79);
+}
+
+#[test]
+fn pressing_the_wide_shortcut_twice_is_a_no_op() {
+    // The shortcut sets a value; it is not a toggle. Pressing it again asks for
+    // what is already in hand, so nothing is resized and the odds stay put.
+    let mut state = state_with(24, 80, 2);
+    run_command(&mut state, 'z');
     let before = state.regions();
 
-    run_command(&mut state, 'z');
-    run_command(&mut state, 'z');
+    let actions = run_command(&mut state, 'z');
 
-    assert!(!state.full_screen);
-    // The layout comes back *derived*, not restored: the same size, order and
-    // ratio give the same regions as before.
+    assert!(actions.is_empty());
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     assert_eq!(state.regions(), before);
 }
 
 #[test]
-fn full_screen_zooms_whichever_sheet_is_focused() {
-    let mut state = state_with(24, 80, 3);
-    let bottom = state.stack.sheets()[2].0;
-    state.focused = Some(bottom);
+fn the_halving_shortcut_sets_one_to_one_whatever_the_odds_were() {
+    let mut state = state_with(24, 80, 2).with_ratio(tumu::Ratio::from_num(3));
+    assert_eq!(state.regions()[0].size.cols, 60);
 
+    run_command(&mut state, 'w');
+
+    assert_eq!(state.ratio(), tumu::Ratio::DEFAULT);
+    assert_eq!(state.regions()[0].size.cols, 40);
+    // From the wide odds too: the shortcut names its value, so there is
+    // nothing to remember.
     run_command(&mut state, 'z');
-
-    let regions = state.regions();
-    assert_eq!(regions[0].size.rows, 0);
-    assert_eq!(regions[1].size.rows, 0);
-    assert_eq!(regions[2].size.rows, 24);
-    assert_eq!(regions[2].size.cols, 80);
+    run_command(&mut state, 'w');
+    assert_eq!(state.ratio(), tumu::Ratio::DEFAULT);
 }
 
 #[test]
-fn a_resize_keeps_full_screen_and_re_lays_it_out() {
+fn a_resize_keeps_the_wide_odds_and_re_lays_them_out() {
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
 
-    // A rotation is a resize: the full-screen view is not a position that a
-    // resize could invalidate, so it simply fills the new terminal.
+    // The odds are not a position a resize could invalidate: the stack is
+    // re-derived at the new size, 100 parts of 101 of 30 columns rounding up
+    // to 30, so the sheet below keeps its one column.
     state.update(tumu::Event::Resize(size(40, 30)));
 
-    assert!(state.full_screen);
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     let regions = state.regions();
+    assert_eq!(regions[0].size.cols, 29);
     assert_eq!(regions[0].size.rows, 40);
-    assert_eq!(regions[0].size.cols, 30);
-    assert_eq!(regions[1].size.rows, 0);
+    assert_eq!(regions[1].size.cols, 1);
 }
 
 #[test]
-fn a_new_sheet_under_full_screen_takes_the_whole_terminal() {
+fn the_top_sheet_stays_wide_when_a_new_sheet_is_pushed() {
     let mut state = state_with(24, 80, 1);
     run_command(&mut state, 'z');
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     run_command(&mut state, 'c');
 
-    // The new sheet is focused, so full screen follows it: one sheet on show,
-    // and the other hidden.
+    // The odds are the stack's, not the focused sheet's: the new sheet is on
+    // top and takes 100 parts of 101 of the columns, leaving the older one its
+    // one column.
     let regions = state.regions();
     assert_eq!(regions.len(), 2);
-    assert_eq!(regions[0].size.rows, 24);
-    assert_eq!(regions[1].size.rows, 0);
+    assert_eq!(regions[0].size.cols, 79);
+    assert_eq!(regions[1].size.cols, 1);
 }
 
 #[test]
-fn exiting_the_full_screen_sheet_folds_the_stack_back() {
+fn the_wide_odds_survive_the_top_sheet_exiting() {
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
     let top = state.stack.sheets()[0].0;
 
     state.update(tumu::Event::SessionExited(top));
 
-    // The sheet that died was the only one on show, so the view folds back
-    // rather than zoom the sheet that replaced it.
-    assert!(!state.full_screen);
+    // The odds are the stack's property and are not cleared when a sheet
+    // goes: with one sheet left, the wide ratio is the whole terminal.
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
     assert_eq!(state.stack.len(), 1);
     assert_eq!(state.regions()[0].size.rows, 24);
     assert_eq!(state.regions()[0].size.cols, 80);
 }
 
 #[test]
-fn an_empty_stack_under_full_screen_has_no_regions() {
+fn an_empty_stack_with_wide_odds_has_no_regions() {
     let mut state = state_with(24, 80, 1);
     run_command(&mut state, 'z');
     run_ext_close(&mut state);
@@ -1324,13 +1378,13 @@ fn an_empty_stack_under_full_screen_has_no_regions() {
 }
 
 #[test]
-fn a_sheet_hidden_by_full_screen_has_an_empty_region() {
+fn a_sheet_below_a_wide_one_keeps_its_region() {
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
 
-    // The index still names the same sheet whether or not it is on show, so
-    // `Some(empty)` means hidden and `None` means no such sheet.
-    assert_eq!(state.region_of(1).map(|r| r.size.rows), Some(0));
+    // There is no hidden sheet: the one below keeps its border line, so a click
+    // on that line still lands on it.
+    assert_eq!(state.region_of(1).map(|r| r.size.cols), Some(1));
     assert_eq!(state.region_of(2), None);
 }
 
@@ -1350,7 +1404,6 @@ fn a_bordered_sheet_offers_its_child_one_row_less_than_its_region() {
     // The content starts at the sheet's own corner; the border is the row left
     // over at the far end.
     assert_eq!(content.position, region.position);
-    assert!(state.sheet_is_bordered(0));
 }
 
 #[test]
@@ -1367,26 +1420,24 @@ fn a_horizontal_sheet_offers_its_child_a_header_row_off_its_region() {
     assert_eq!(content.size.cols, region.size.cols);
     assert_eq!(content.position.row, region.position.row + 1);
     assert_eq!(content.position.col, region.position.col);
-    assert!(state.sheet_is_bordered(0));
 }
 
 #[test]
-fn a_full_screen_sheet_offers_its_child_its_whole_region() {
+fn a_wide_sheet_offers_its_child_its_region_less_its_border() {
+    // Every sheet is bordered, the wide one included: its content is one row
+    // shorter than its region. The sheet below keeps its one-column region;
+    // horizontally its header spans that column and its content is the rows
+    // below the header.
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
 
-    // A full-screen sheet draws no border, so its content is the whole region:
-    // the child gets every row and column, exactly as it would with no
-    // multiplexer in front of it.
     let region = state.region_of(0).expect("sheet 0");
     let content = state.content_region_of(0).expect("sheet 0");
-    assert_eq!(content, region);
-    assert!(!state.sheet_is_bordered(0));
-
-    // The hidden sheet is still bordered, and its content region is still empty
-    // -- nothing is drawn for it either way.
-    assert_eq!(state.content_region_of(1).map(|r| r.size.rows), Some(0));
-    assert!(state.sheet_is_bordered(1));
+    assert_eq!(content.size.rows, region.size.rows - 1);
+    assert_eq!(content.size.cols, region.size.cols);
+    let below = state.content_region_of(1).expect("sheet 1");
+    assert_eq!(below.size.cols, 1);
+    assert_eq!(below.size.rows, region.size.rows - 1);
 }
 
 #[test]
@@ -1475,17 +1526,17 @@ fn clicking_outside_every_sheet_changes_nothing() {
 }
 
 #[test]
-fn a_sheet_hidden_by_full_screen_cannot_be_clicked() {
+fn the_border_line_of_a_sheet_below_a_wide_one_is_still_clickable() {
     let mut state = state_with(24, 80, 2);
-    let top = state.stack.sheets()[0].0;
+    let below = state.stack.sheets()[1].0;
     run_command(&mut state, 'z');
 
-    // This column belongs to the sheet below, which the full-screen view has
-    // taken off the screen: the clamp that empties its region must also make it
-    // unhittable, or a click on blank rows would steal focus out of the view.
-    state.update(tumu::Event::Mouse(click(5, 60)));
+    // The wide odds give the top sheet all but one column per sheet below;
+    // that column is the lower sheet's own header, so a click on it lands on
+    // the lower sheet and moves the focus there.
+    state.update(tumu::Event::Mouse(click(0, 79)));
 
-    assert_eq!(state.focused, Some(top));
+    assert_eq!(state.focused, Some(below));
 }
 
 #[test]
@@ -2174,20 +2225,20 @@ fn a_failed_spawn_closes_the_sheet_and_keeps_the_message() {
 }
 
 #[test]
-fn a_failed_spawn_while_full_screen_clears_the_flag() {
-    // A full-screen sheet whose spawn failed would leave nothing to show, so the
-    // flag clears rather than zoom the sheet below it -- the same rule a sheet
-    // dying under full screen follows.
+fn a_failed_spawn_leaves_the_wide_odds_for_the_sheet_below() {
+    // The failed sheet is removed and the odds stay the stack's: with the wide
+    // ratio and one sheet left, it takes the whole terminal.
     let mut state = state_with(24, 80, 2);
     run_command(&mut state, 'z');
-    assert!(state.full_screen);
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     state.update(tumu::Event::SessionFailed {
         index: 0,
         message: "boom".to_string(),
     });
 
-    assert!(!state.full_screen, "the flag clears with the sheet");
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
+    assert_eq!(state.regions()[0].size.rows, 24);
     assert!(state.error.is_some());
 }
 

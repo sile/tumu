@@ -29,6 +29,18 @@ fn started(rows: usize, cols: usize, orientation: tumu::Orientation) -> tumu::St
     state
 }
 
+/// Presses the prefix chord `c`, the way a user does: the latch, then the key.
+fn press(state: &mut tumu::State, c: char) {
+    state.update(tumu::Event::Key(tumu::prefix_key(
+        tumu::DEFAULT_PREFIX_CHAR,
+    )));
+    state.update(tumu::Event::Key(tuinix::KeyInput {
+        code: tuinix::KeyCode::Char(c),
+        ctrl: false,
+        alt: false,
+    }));
+}
+
 /// Returns a [`tumu::SheetGrids`] holding no grids: the chrome and nothing
 /// under it.
 ///
@@ -302,25 +314,34 @@ fn a_horizontal_focused_header_is_bold_and_its_neighbour_is_not() {
 }
 
 #[test]
-fn a_full_screen_sheet_has_no_bold_border() {
-    // `prefix z` takes the focused sheet full screen: it draws no border, so
-    // there is no bold row for it to show.
+fn a_wide_sheet_keeps_its_bold_border_and_the_sheet_below_its_line() {
+    // `prefix z` gives the top sheet wide odds: it still draws its border --
+    // bold, being focused -- and the sheet below keeps its one line.
     let mut state = started(24, 40, VERTICAL);
-    state.update(tumu::Event::Key(tumu::prefix_key(
-        tumu::DEFAULT_PREFIX_CHAR,
-    )));
-    state.update(tumu::Event::Key(tuinix::KeyInput {
-        code: tuinix::KeyCode::Char('z'),
-        ctrl: false,
-        alt: false,
-    }));
-    assert!(state.full_screen, "the sheet is full screen");
+    press(&mut state, 'c');
+    press(&mut state, 'z');
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     let frame = tumu::frame(&state, &no_grids());
-    assert!(
-        frame.chars().all(|(_, ch)| !ch.style().bold),
-        "a full-screen sheet has no border row to bold"
+    let text: String = frame.chars().map(|(_, ch)| ch.value()).collect();
+    assert_eq!(
+        text.matches('└').count(),
+        2,
+        "both sheets draw a border corner: {text:?}"
     );
+    // The top sheet is 23 rows: its border is row 22, below it the single line
+    // the lower sheet keeps (row 23, its border, at the very bottom).
+    let mut corners = frame
+        .chars()
+        .filter(|(position, ch)| position.col == 0 && ch.value() == '└');
+    let top_border = corners.next().expect("the wide sheet's corner");
+    assert_eq!(top_border.0.row, 22, "the top sheet ends one row above");
+    assert!(top_border.1.style().bold, "the focused border is bold");
+    let lower = corners
+        .next()
+        .expect("the sheet below keeps its border line");
+    assert_eq!(lower.0.row, 23);
+    assert!(!lower.1.style().bold, "the unfocused border is plain");
 }
 
 #[test]
@@ -367,103 +388,15 @@ fn a_horizontal_sheets_contents_start_below_the_header() {
 }
 
 #[test]
-fn a_sheet_with_no_contents_shows_only_its_border() {
-    // Tall enough to stack vertically and wide enough that the border's text
-    // fits on its row (a narrower sheet clips the label itself, which is its
-    // own case elsewhere).
-    let state = started(24, 40, VERTICAL);
-
-    let frame = tumu::frame(&state, &no_grids());
-
-    assert!(
-        row_text(&frame, 23).starts_with("└ [C-q ...]"),
-        "the border is the only thing drawn"
-    );
-    // Composing a sheet frame paints its whole rectangle, so the rows above the
-    // border are blank cells rather than absent ones.
-    assert!(
-        row_text(&frame, 0).trim().is_empty(),
-        "the content rows carry no text"
-    );
-}
-
-#[test]
-fn a_full_screen_sheet_draws_no_border_and_contents_fill_the_terminal() {
-    use termnix::{Cell, Style};
-
-    /// Builds a single-width cell holding `ch`.
-    fn cell(ch: char) -> Cell {
-        Cell {
-            ch,
-            width: 1,
-            style: Style::default(),
-        }
-    }
-
-    // Two sheets stacked vertically, the top one taken full screen. Without a
-    // border the top sheet fills the whole 24 rows, so a grid row that would
-    // have been clipped at the border is shown all the way down.
-    let mut state = started(24, 40, VERTICAL);
-    state.stack.push_top();
-    state.focused = Some(state.stack.sheets()[0].0);
-    // `prefix z` takes the focused sheet full screen, the same chord the user
-    // presses; the state's own handler is what flips the flag.
-    state.update(tumu::Event::Key(tumu::prefix_key(
-        tumu::DEFAULT_PREFIX_CHAR,
-    )));
-    state.update(tumu::Event::Key(tuinix::KeyInput {
-        code: tuinix::KeyCode::Char('z'),
-        ctrl: false,
-        alt: false,
-    }));
-    assert!(state.full_screen, "the top sheet is full screen");
-
-    // A grid deep enough to reach the last row the border used to own.
-    let deep: Vec<Vec<Cell>> = (0..24).map(|_| vec![cell('x'), cell('y')]).collect();
-    let rows: Vec<&[Cell]> = deep.iter().map(|row| row.as_slice()).collect();
-    let grid = tumu::SheetGrid {
-        rows,
-        history_rows: 0,
-        cursor: termnix::Position { row: 0, col: 0 },
-        cursor_visible: false,
-    };
-    let contents = grids_of(grid);
-
-    let frame = tumu::frame(&state, &contents);
-    let text: String = frame.chars().map(|(_, ch)| ch.value()).collect();
-
-    // No border character anywhere: the full-screen sheet has no line to spend.
-    assert!(!text.contains('└'), "no border corner is drawn: {text:?}");
-    assert!(!text.contains('─'), "no border rule is drawn: {text:?}");
-    // The last row is the grid's, not a border's. The rest of the row is blank
-    // padding to the sheet's full width, which is what the border used to make
-    // room for.
-    assert_eq!(
-        row_text(&frame, 23).trim_end(),
-        "xy",
-        "the last row carries content, not a border"
-    );
-}
-
-#[test]
-fn a_full_screen_sheet_puts_its_contents_at_the_top_whatever_the_orientation() {
-    // Horizontally a *bordered* sheet's content starts one row down: the first
-    // row is the header. A full-screen sheet has no header -- it draws no
-    // border -- so its content starts at the sheet's own corner, row 0, which
-    // is where the cursor is derived from (see `focused_cursor`). Painting it
-    // one row down here would show the cursor one row above its cell.
+fn a_wide_sheet_puts_its_contents_below_its_border_whichever_the_orientation() {
+    // A wide sheet is just a sheet whose region is tall: it still draws its
+    // border, so horizontally its content starts one row down below the header
+    // -- the same origin `sheet_content_origin` gives every sheet and
+    // `content_region_of` gives the cursor.
     let mut state = started(24, 40, HORIZONTAL);
-    state.stack.push_top();
-    state.focused = Some(state.stack.sheets()[0].0);
-    state.update(tumu::Event::Key(tumu::prefix_key(
-        tumu::DEFAULT_PREFIX_CHAR,
-    )));
-    state.update(tumu::Event::Key(tuinix::KeyInput {
-        code: tuinix::KeyCode::Char('z'),
-        ctrl: false,
-        alt: false,
-    }));
-    assert!(state.full_screen, "the top sheet is full screen");
+    press(&mut state, 'c');
+    press(&mut state, 'z');
+    assert_eq!(state.ratio(), tumu::Ratio::wide());
 
     let top: Vec<termnix::Cell> = "TOP"
         .chars()
@@ -484,14 +417,35 @@ fn a_full_screen_sheet_puts_its_contents_at_the_top_whatever_the_orientation() {
 
     let frame = tumu::frame(&state, &contents);
 
-    assert_eq!(
-        row_text(&frame, 0).trim_end(),
-        "TOP",
-        "a full-screen sheet's content starts at the sheet's own corner"
-    );
     assert!(
-        row_text(&frame, 1).trim().is_empty(),
-        "no row is reserved for a header the sheet does not draw"
+        row_text(&frame, 0).starts_with("┌ [C-q ...]"),
+        "the wide sheet's header owns row 0"
+    );
+    assert_eq!(
+        row_text(&frame, 1).trim_end(),
+        "TOP",
+        "the content starts below the header"
+    );
+}
+
+#[test]
+fn a_sheet_with_no_contents_shows_only_its_border() {
+    // Tall enough to stack vertically and wide enough that the border's text
+    // fits on its row (a narrower sheet clips the label itself, which is its
+    // own case elsewhere).
+    let state = started(24, 40, VERTICAL);
+
+    let frame = tumu::frame(&state, &no_grids());
+
+    assert!(
+        row_text(&frame, 23).starts_with("└ [C-q ...]"),
+        "the border is the only thing drawn"
+    );
+    // Composing a sheet frame paints its whole rectangle, so the rows above the
+    // border are blank cells rather than absent ones.
+    assert!(
+        row_text(&frame, 0).trim().is_empty(),
+        "the content rows carry no text"
     );
 }
 

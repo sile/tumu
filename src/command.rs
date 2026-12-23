@@ -9,7 +9,7 @@
 ///
 /// The set is deliberately small: it is the least that makes the stack
 /// touchable by hand (add -- a shell, an editor, a tool --, close, step around,
-/// move, resize the split, rotate, zoom, open the scrollback, leave).
+/// move, set the odds, rotate, open the scrollback, leave).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Command {
     /// Add a new sheet on top of the stack.
@@ -85,11 +85,25 @@ pub enum Command {
     /// only when it is asked to.
     RotateOrientation,
 
-    /// Show the focused sheet full screen, or fold it back into the stack.
+    /// Set the stack's odds to the `ratio` it carries.
     ///
-    /// This is tmux's zoom: a view, not a rearrangement. The stack keeps its
-    /// order, so the toggle is its own inverse and nothing is remembered.
-    ToggleFullScreen,
+    /// This is what the odds shortcuts run: `prefix z` carries the [wide
+    /// ratio](crate::Ratio::wide), `100 : 1`, and `prefix w` carries
+    /// [`Ratio::DEFAULT`](crate::Ratio::DEFAULT), the `1 : 1` halving the
+    /// README draws. Both set the odds outright, whatever they were before,
+    /// and resize the sessions to match -- a setting of the odds, not a mode
+    /// the layout is in: there is no full-screen flag and no remembered ratio
+    /// to return to.
+    ///
+    /// The value travels with the command rather than living in a variant per
+    /// setting, so a new pair of odds is a new binding and no new command: a
+    /// command names the *kind* of change, and the ratio is its argument. The
+    /// menu shows the binding's label, which spells the odds out (`100 : 1`,
+    /// `1 : 1`) next to the command it names.
+    ///
+    /// This is a *layout* change, not a view one: every region is derived from
+    /// the odds, so the sessions are resized to match.
+    SetRatio(crate::Ratio),
 
     /// Hand the focused sheet's scrollback to an external editor.
     ///
