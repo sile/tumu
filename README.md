@@ -288,8 +288,8 @@ and the setting needs no check against the binding table.
 - `prefix +` -- widen the sheets at hand (a wider share of the split)
 - `prefix -` -- narrow the sheets at hand
 - `prefix r` -- flip the stacking axis (vertical / horizontal)
-- `prefix z` -- give the sheets at hand the wide odds (`100 : 1`)
-- `prefix w` -- halve the sheets (`1 : 1`)
+- `prefix z` -- set the odds to the wide `100 : 1`
+- `prefix w` -- set the odds to the halving `1 : 1`
 - `prefix l` -- open the focused sheet's scrollback in an editor (see below)
 - `prefix y` -- paste the clipboard into the focused sheet (see below)
 - any other key -- sent to the focused sheet

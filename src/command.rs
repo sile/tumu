@@ -85,24 +85,25 @@ pub enum Command {
     /// only when it is asked to.
     RotateOrientation,
 
-    /// Give the sheets at hand the wide odds, `100 : 1`.
+    /// Set the stack's odds to the `ratio` it carries.
     ///
-    /// This is `prefix z`: the [wide ratio](crate::Ratio::wide), a very
-    /// lopsided share of the space. It is a setting of the odds, not a mode the
-    /// layout is in -- there is no separate full-screen flag and no remembered
-    /// ratio to return to. Another shortcut (`prefix w`) or `prefix -` sets the
-    /// odds back to a smaller value.
+    /// This is what the odds shortcuts run: `prefix z` carries the [wide
+    /// ratio](crate::Ratio::wide), `100 : 1`, and `prefix w` carries
+    /// [`Ratio::DEFAULT`](crate::Ratio::DEFAULT), the `1 : 1` halving the
+    /// README draws. Both set the odds outright, whatever they were before,
+    /// and resize the sessions to match -- a setting of the odds, not a mode
+    /// the layout is in: there is no full-screen flag and no remembered ratio
+    /// to return to.
+    ///
+    /// The value travels with the command rather than living in a variant per
+    /// setting, so a new pair of odds is a new binding and no new command: a
+    /// command names the *kind* of change, and the ratio is its argument. The
+    /// menu shows the binding's label, which spells the odds out (`100 : 1`,
+    /// `1 : 1`) next to the command it names.
     ///
     /// This is a *layout* change, not a view one: every region is derived from
     /// the odds, so the sessions are resized to match.
-    WideSheet,
-
-    /// Give the sheets at hand the halving, `1 : 1`.
-    ///
-    /// This is `prefix w`: the default the README draws. Like
-    /// [`WideSheet`](Command::WideSheet) it sets the odds outright, whatever
-    /// they were before, and resizes the sessions to match.
-    HalveSheet,
+    SetRatio(crate::Ratio),
 
     /// Hand the focused sheet's scrollback to an external editor.
     ///
