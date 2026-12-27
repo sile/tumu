@@ -7,11 +7,11 @@ tumu
 
 "tumu (積む)" is Japanese for "to stack".
 
-A terminal multiplexer that stacks sheets instead of splitting panes.
+A terminal multiplexer whose sheets are stacked.
 
 Each sheet is a whole terminal running on its own, stacked in one direction:
-the newest on top, the others below it. There are no sessions, windows or
-panes to arrange -- you open a sheet, work in it, and close it.
+the newest on top, the others below it. There is nothing else to arrange --
+you open a sheet, work in it, and close it.
 
 ```
 $ ls
