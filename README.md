@@ -9,9 +9,9 @@ tumu
 
 A terminal multiplexer whose sheets are stacked.
 
-Each sheet is a whole terminal running on its own, stacked in one direction:
-the newest on top, the others below it. There is nothing else to arrange --
-you open a sheet, work in it, and close it.
+A sheet is what other tools call a window or a pane: a whole terminal running
+on its own. Sheets are stacked in one direction, the newest on top, and that
+is the only thing to arrange -- you open a sheet, work in it, and close it.
 
 ```
 $ ls
